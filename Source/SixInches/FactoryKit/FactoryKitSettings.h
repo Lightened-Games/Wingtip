@@ -117,6 +117,22 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Theme") FText MenuCardHeader;
 	/** Width of a plated menu button (px at 1080p). */
 	UPROPERTY(Config, EditAnywhere, Category = "Theme") float MenuButtonWidth = 400.0f;
+	/** Text slant (Slate skew) for the title and for everything else; 0 = upright. */
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") float TitleSkew = 0.0f;
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") float BodySkew = 0.0f;
+	/** Optional badge drawn left of the card header (squadron wings, crest...). */
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") TSoftObjectPtr<UTexture2D> BadgeTexture;
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") FVector2D BadgeSize = FVector2D(96.0f, 32.0f);
+	/** Optional marker shown on the selected button instead of the accent bar (chevrons...). */
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") TSoftObjectPtr<UTexture2D> SelectMarkerTexture;
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") FVector2D SelectMarkerSize = FVector2D(30.0f, 24.0f);
+	/** Horizontal shear of the plated buttons (degrees; negative leans them forward). */
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") float ButtonShear = 0.0f;
+	/** Light/dark stripe band down the card's left edge (stripe count 0 = none). */
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") int32 CardStripeCount = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") float CardStripeWidth = 5.0f;
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") FLinearColor CardStripeLight = FLinearColor(0.9f, 0.89f, 0.86f, 0.95f);
+	UPROPERTY(Config, EditAnywhere, Category = "Theme") FLinearColor CardStripeDark = FLinearColor(0.004f, 0.004f, 0.005f, 0.95f);
 
 	// ---------------- Menu text ----------------
 	UPROPERTY(Config, EditAnywhere, Category = "Menu") FText PlayText;

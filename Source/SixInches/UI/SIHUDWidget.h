@@ -26,8 +26,9 @@ class UFont;
 UENUM()
 enum class ESIWeight : uint8
 {
-	Light,
-	Medium
+	Light,   // body (Barlow SemiBold, slanted)
+	Medium,  // labels (Big Shoulders ExtraBold)
+	Display  // big numbers and headlines (Big Shoulders Black)
 };
 
 UCLASS()
@@ -87,7 +88,11 @@ private:
 		TObjectPtr<UTextBlock> Text;
 		FVector World = FVector::ZeroVector;
 		float Age = 0.0f;
+		float Life = 1.3f;
+		float Rise = 50.0f;
 	};
+	/** A verdict stamped over the crash site of a bomb our wingtip tipped (review 2026-11-18). */
+	void AddImpactStamp(const FVector& Where, const FText& Text, const FLinearColor& Colour);
 
 	// ---- build
 	void BuildTree();
@@ -104,7 +109,10 @@ private:
 	UHorizontalBox* MakeLine(FLine& Out, float Width, float Thickness, const FLinearColor& FillColour);
 	void SetLine(const FLine& Line, float Alpha, const FLinearColor& FillColour) const;
 	FSlateBrush PlateBrush(const FLinearColor& Fill, const FLinearColor& Line, float LineWidth, float Radius) const;
-	UWidget* MakePlate(UWidget* Content, FPlate& Out, bool bTicks, bool bLeftEdge, float MinWidth);
+	/** StripeSide: -1 invasion stripes on the left edge, +1 on the right, 0 none. */
+	UWidget* MakePlate(UWidget* Content, FPlate& Out, bool bTicks, bool bLeftEdge, float MinWidth, int32 StripeSide = 0);
+	/** Black/white invasion-stripe band that fills its slot's height. */
+	UWidget* Stripes();
 	void SetPlateAlert(FPlate& Plate, bool bAlert);
 	UWidget* MakeBar(FBar& Out);
 	void SetBar(const FBar& Bar, float Value, const FLinearColor& Colour) const;
@@ -156,6 +164,12 @@ private:
 	TArray<EPip> Outcomes;
 	/** Bombs the player's own wingtip tipped, so a resolved field result can be told apart from a squadron mate's. */
 	TArray<TWeakObjectPtr<AActor>> PlayerTipped;
+	/** "YOURS 3 · SQUADRON 5" under the pips (review 2026-11-18: the squadron's stops read as the player's). */
+	UPROPERTY() TObjectPtr<UTextBlock> SplitText;
+	/** Balloon cable warnings: a small "CABLE" tag on each nearby cable at our height (review 2026-11-18). */
+	TArray<FBombTag> CableTags;
+	FVector2D SlotTagScreen = FVector2D::ZeroVector;
+	bool bSlotTagPlaced = false;
 	FSlateBrush PipBrushes[4];
 	// top-right
 	UPROPERTY() TObjectPtr<UTextBlock> TimerText;
@@ -206,6 +220,10 @@ private:
 	UPROPERTY() TObjectPtr<UWidget> GroundTag;
 	UPROPERTY() TObjectPtr<UTextBlock> GroundText;
 	FPlate GroundPlate;
+	/** The verdict inside the slot readout (first row of SlotTag), so layout keeps it clear of the gap number. */
+	UPROPERTY() TObjectPtr<UWidget> SlotVerdict;
+	UPROPERTY() TObjectPtr<UTextBlock> SlotVerdictText;
+	FPlate SlotVerdictPlate;
 	TArray<FPopup> Popups;
 	// feedback + end
 	UPROPERTY() TArray<TObjectPtr<UImage>> Vignette;

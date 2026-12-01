@@ -43,6 +43,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	float SwayDegrees = 4.0f;
 
+	/** Visual thickness multiplier for the cable (the 18 cm cylinder vanished at range; review 2026-11-18). Collision is
+	 *  the registered segment and does not change. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
+	float CableVisualScale = 5.0f;
+
 protected:
 	virtual void BeginPlay() override;
 

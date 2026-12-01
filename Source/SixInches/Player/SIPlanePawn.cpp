@@ -255,18 +255,25 @@ void ASIPlanePawn::UpdateCamera(float Dt)
 		const AActor* Bomb = Wingtip->IsInSlot() ? Wingtip->GetTarget() : nullptr;
 		if (Bomb)
 		{
-			const FVector Local = (Wingtip->GetPlayerTip() + Wingtip->GetTargetTip()) * 0.5f - Bomb->GetActorLocation();
+			// Frame both aircraft (review 2026-11-18: our plane was cut off at the screen edge): blend the wingtip midpoint
+			// toward the midpoint of the two fuselages by SlotFrameBodies.
+			const FVector Tips = (Wingtip->GetPlayerTip() + Wingtip->GetTargetTip()) * 0.5f;
+			const FVector Bodies = (P + Bomb->GetActorLocation()) * 0.5f;
+			const FVector Local = FMath::Lerp(Tips, Bodies, SlotFrameBodies) - Bomb->GetActorLocation();
 			SlotAnchorLocal = bSlotAnchorInit ? FMath::VInterpTo(SlotAnchorLocal, Local, Dt, SlotAnchorSmoothing) : Local;
 			bSlotAnchorInit = true;
 			A = Bomb->GetActorLocation() + SlotAnchorLocal;
 			SlotYaw = FMath::FInterpTo(SlotYaw, SlotYaw + FMath::FindDeltaAngleDegrees(SlotYaw, Bomb->GetActorRotation().Yaw), Dt, SlotAnchorSmoothing);
+			AnchorFromPlayer = A - P;
 		}
 		else
 		{
+			// Easing out (after a tip the close view lingers): keep the last anchor beside our plane, no jump to it.
 			bSlotAnchorInit = false;
-			SlotYaw = R.Yaw;
+			A = P + AnchorFromPlayer;
+			SlotYaw = FMath::FInterpTo(SlotYaw, SlotYaw + FMath::FindDeltaAngleDegrees(SlotYaw, R.Yaw), Dt, SlotAnchorSmoothing);
 		}
-		const FVector F = FRotator(0.0f, Bomb ? SlotYaw : R.Yaw, 0.0f).Vector();
+		const FVector F = FRotator(0.0f, SlotYaw, 0.0f).Vector();
 		const FVector Rt = FVector::CrossProduct(FVector::UpVector, F).GetSafeNormal();
 		const float Side = Wingtip->GetSide();
 		const FVector SlotPos = A - F * SlotBack + Rt * Side * SlotOut + FVector::UpVector * SlotUp;
@@ -276,6 +283,51 @@ void ASIPlanePawn::UpdateCamera(float Dt)
 		Look = FMath::Lerp(ChaseLook, SlotLook, Blend);
 		Fov = FMath::Lerp(Fov, SlotFOV, Blend);
 		Roll = FMath::Lerp(Roll, 0.0f, Blend);  // a level horizon in the slot (the plane's own roll stays visible)
+	}
+
+	// Tip watch (reviewer 2026-11-18: "show the bomb tipping over and crashing with smoke and fire, smoothly, without the
+	// camera/plane jumping away"): stay behind our plane, lift and pull back a little, and turn to keep the bomb in frame
+	// through the roll, the dive and the impact.
+	{
+		const AActor* Tipped = Wingtip ? Wingtip->GetLastTipped() : nullptr;
+		const float Age = Wingtip ? Wingtip->GetTipAge() : 1000.0f;
+		bool bWant = false;
+		if (Age < TipWatchSeconds)
+		{
+			if (Tipped && !Tipped->IsHidden())
+			{
+				WatchLoc = Tipped->GetActorLocation();
+				WatchGoneTime = 0.0f;
+				bWant = true;
+			}
+			else if (!WatchLoc.IsZero())
+			{
+				WatchGoneTime += Dt;  // down: hold on the blast for a moment
+				bWant = WatchGoneTime < TipWatchAfterImpact;
+			}
+		}
+		if (bWant)
+		{
+			// Only while the bomb is roughly ahead of the chase view (never a whip-around).
+			const FVector ToB = (WatchLoc - Pos).GetSafeNormal();
+			bWant = FVector::DotProduct(ToB, (Look - Pos).GetSafeNormal()) > -0.2f;
+		}
+		WatchWeight = FMath::FInterpConstantTo(WatchWeight, bWant ? 1.0f : 0.0f, Dt, bWant ? 1.6f : 0.9f);
+		if (!bWant && WatchWeight <= 0.0f) { WatchLoc = FVector::ZeroVector; WatchGoneTime = 0.0f; }
+		const float W = FMath::SmoothStep(0.0f, 1.0f, WatchWeight);
+		if (W > 0.0f && !WatchLoc.IsZero())
+		{
+			// No lift / pull-back: it made our plane look like it went over and came back (user 2026-11-18).
+			// Never tilt far down at the crash (user 2026-11-18: "don't go completely low for the camera").
+			const FVector ToW = WatchLoc - Pos;
+			FRotator AimRot = ToW.Rotation();
+			AimRot.Pitch = FMath::Max(AimRot.Pitch, -TipWatchMaxDown);
+			Look = FMath::Lerp(Look, Pos + AimRot.Vector() * ToW.Size(), TipWatchLookWeight * W);
+			// Zoom toward the crash as it falls away (a 30 m fireball at 600 m was a speck).
+			const float Dist = FVector::Dist(WatchLoc, Pos) / SI_CM;
+			Fov -= FMath::Clamp((Dist - 150.0f) / 450.0f, 0.0f, 1.0f) * TipWatchZoom * W;
+			Roll *= (1.0f - W);
+		}
 	}
 
 	if (!bCamInit)
@@ -292,7 +344,22 @@ void ASIPlanePawn::UpdateCamera(float Dt)
 	{
 		CamPos = Pos + Off.GetSafeNormal() * MaxOff;
 	}
+	// Never inside or against a bomb (review 2026-11-18: the slot cam passed through one while blending in from above).
+	if (Wingtip && CameraBombClearance > 0.0f)
+	{
+		for (const AActor* B : { Wingtip->GetTarget(), Wingtip->GetLastTipped() })
+		{
+			if (!B || B->IsHidden()) { continue; }
+			const FVector D = CamPos - B->GetActorLocation();
+			const float Dist = D.Size();
+			if (Dist < CameraBombClearance)
+			{
+				CamPos = B->GetActorLocation() + (Dist > 1.0f ? D / Dist : FVector::UpVector) * CameraBombClearance;
+			}
+		}
+	}
 	FRotator Want = (Look - CamPos).Rotation();
+	Want.Pitch = FMath::Max(Want.Pitch, -50.0f);
 	Want.Pitch -= SlotPitchDown * Blend;  // slot cam tips down a little so the ground ahead (the preview ring) shows
 	Want.Roll = Roll;
 	CamRot = FMath::RInterpTo(CamRot, Want, Dt, FMath::Lerp(10.0f, SlotRotationRate, Blend));

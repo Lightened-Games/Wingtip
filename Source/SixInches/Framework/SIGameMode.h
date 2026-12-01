@@ -49,11 +49,19 @@ public:
 	float MaxEscalation = 2.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float AutoplayRestartDelay = 4.0f;
+	float AutoplayRestartDelay = 6.0f; // 1.6 s hold + the report
 
 	/** Hunters join from behind this much faster than the player (m/s), so they fly past in view. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	float WingmanJoinOvertake = 45.0f;
+
+	/** Squadron share (review 2026-11-18, user picked "split count + fewer kills"): hunters join this much later and hold
+	 *  a bomb this much longer before it tips, so more of the wave is the player's. Provisional (C8). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Squadron")
+	float SquadronJoinDelayScale = 1.0f; // 1.6 and 1.25 tried 2026-11-18: autoplay DEFEAT (far-lane bombs reached town)
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Squadron")
+	float SquadronHoldScale = 1.0f; // 1.5 and 1.25 tried with the above
 
 	/** Epic scalability on launch (-1 keeps the user's settings). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
@@ -82,6 +90,38 @@ private:
 	void FreezeWorldForEnding();
 	UPROPERTY(EditAnywhere, Category = "Tuning")
 	bool bFreezeOnEnd = true;
+	/** Seconds the play view and HUD hold after the round ends (the final count shows) before the ending camera and report. */
+	UPROPERTY(EditAnywhere, Category = "Tuning")
+	float EndHoldSeconds = 1.6f;
+	/** Height-fog density set at start (the level's 0.004 read as a white wash late in the round). */
+	UPROPERTY(EditAnywhere, Category = "Tuning")
+	float FogDensity = 0.0028f;
+
+	// Sunset (reviewer 2026-11-19: "make it in the evening at sunset"). Applied to the level's sun, sky and fog at start.
+	// Provisional (C8): listed in Docs/TUNING.md. Exposure stays locked by the level's PPV.
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset")
+	bool bSunset = true;
+	/** Sun elevation in degrees above the horizon. */
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset", meta = (ClampMin = "1", ClampMax = "40"))
+	float SunElevation = 9.0f;
+	/** Where the sun sits, degrees from the flight direction (+X); negative is left of the nose. */
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset")
+	float SunAzimuth = -62.0f;
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset")
+	float SunLux = 5200.0f;
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset")
+	float SunTemperature = 3400.0f;
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset")
+	float SkyLightIntensity = 1.6f;
+	/** Haze colour (luminance, cd/m2): warm rose so the distance fades into the evening sky. */
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset")
+	FLinearColor SunsetFogInscatter = FLinearColor(46.0f, 32.0f, 31.0f);
+	/** Glow around the sun in the haze (kept low: in 2026-11-18 a strong value washed the frame white). */
+	UPROPERTY(EditAnywhere, Category = "Tuning|Sunset")
+	FLinearColor SunsetSunInscatter = FLinearColor(14.0f, 7.0f, 2.5f);
+	void ApplySunset();
+	FTimerHandle EndHoldTimer;
+	bool bEndVictory = false;
 	UFUNCTION() void HandleDepleted(ESIDamageSource Source);
 	UFUNCTION() void HandleCrashed(ESIDamageSource Source);
 	UFUNCTION() void HandleSlot(bool bInSlot, AActor* Target);

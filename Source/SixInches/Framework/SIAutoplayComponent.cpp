@@ -75,7 +75,9 @@ AActor* USIAutoplayComponent::PickTarget(const FVector& P, float Speed) const
 				continue;
 			}
 		}
-		else if (Air->IsLaneCovered(B->GetActorLocation().Y))
+		// A hunter's lane but no hunter on it (they join later and hold longer since 2026-11-18): still ours, behind our own.
+		const bool bCoveredLane = !Air->GetClaimer(B) && Air->IsLaneCovered(B->GetActorLocation().Y);
+		if (bCoveredLane && CoveredLanePenalty < 0.0f)
 		{
 			continue;
 		}
@@ -107,7 +109,7 @@ AActor* USIAutoplayComponent::PickTarget(const FVector& P, float Speed) const
 		}
 		// Most urgent first, weighted by how long it takes to get there.
 		// Bombs launched for us (claimed at launch) first: the squadron is not coming for those.
-		const float Score = ToTown + 0.8f * Catch - (Air->GetClaimer(B) == Me ? 30.0f : 0.0f);
+		const float Score = ToTown + 0.8f * Catch - (Air->GetClaimer(B) == Me ? 30.0f : 0.0f) + (bCoveredLane ? CoveredLanePenalty : 0.0f);
 		if (Score < BestScore)
 		{
 			BestScore = Score;
@@ -383,6 +385,13 @@ void USIAutoplayComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		UE_LOG(LogSixInches, Display, TEXT("[SixInches][Autoplay] P=(%.0f,%.0f,%.0f) yaw=%.0f pit=%.0f spd=%.0f want=%.0f | T=(%.0f,%.0f,%.0f) along=%.0f | slot=%d gap=%.0f ov=%.2f prog=%.2f bal=%+.2f in=(%.2f,%.2f,%d,%d)"),
 			P.X / SI_CM, P.Y / SI_CM, P.Z / SI_CM, Rot.Yaw, Rot.Pitch, Speed, DebugDesired, DebugTarget.X / SI_CM, DebugTarget.Y / SI_CM, DebugTarget.Z / SI_CM, DebugAlong,
 			Wt->IsInSlot() ? 1 : 0, Wt->GetGapCm(), Wt->GetOverlap(), Wt->GetProgress(), Wt->GetBalance(), In.Pitch, In.Roll, In.bBoost ? 1 : 0, In.bBrake ? 1 : 0);
+	}
+	// Just after our tip: fly on steadily while the camera watches the bomb go down (no hard turn away).
+	if (!Wt->IsInSlot() && Wt->GetTipAge() < TipCalmSeconds)
+	{
+		In.Roll = FMath::Clamp(In.Roll, -0.3f, 0.3f);
+		In.Pitch = FMath::Clamp(In.Pitch, -0.3f, 0.3f);
+		In.bBoost = false;
 	}
 	// Free flight: ease the stick like a pilot (no instant full-deflection flips); the slot keeps raw corrections.
 	if (!Wt->IsInSlot() && InputSmoothing > 0.0f)

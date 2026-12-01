@@ -6,6 +6,10 @@ THIRD-PARTY
     Files: Textures/PolyHaven/<set>/ (1K diffuse, nor_dx, arm). Unmodified.
 - Barlow Condensed (Light, Medium), Jeremy Tribby, SIL Open Font License 1.1
     https://fonts.google.com/specimen/Barlow+Condensed  Files: Fonts/BarlowCondensed/ (+ OFL.txt). Unmodified.
+- Barlow Condensed SemiBold, Jeremy Tribby, SIL Open Font License 1.1 (same family and source as above)
+    Files: Fonts/BarlowCondensed/BarlowCondensed-SemiBold.ttf. Unmodified.
+- Big Shoulders Display (ExtraBold, Black), Patric King / XXIX, SIL Open Font License 1.1
+    https://fonts.google.com/specimen/Big+Shoulders+Display  Files: Fonts/BigShouldersDisplay/ (+ OFL.txt). Unmodified.
 
 ORIGINAL (made for this project; CC0)
 - Models/Generated/SixInches/*.gltf    fighter, flying bomb, prop disc, Kent buildings (houses, cottage, black barn,

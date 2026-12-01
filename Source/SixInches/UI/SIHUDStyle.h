@@ -16,7 +16,8 @@ class SIXINCHES_API USIHUDStyle : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	/** Composite font with "Light" (numerals, body) and "Medium" (labels, keys) typefaces. */
+	/** Composite font F_SIPilot: "Light" (Barlow SemiBold, body), "Medium" (Big Shoulders ExtraBold, labels, keys),
+	 *  "Display" (Big Shoulders Black, numbers and headlines). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Type")
 	TSoftObjectPtr<UFont> Font;
 
@@ -37,18 +38,18 @@ public:
 	int32 LabelTracking = 380;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colour")
-	FLinearColor Text = FLinearColor(0.88f, 0.84f, 0.76f, 0.92f);
+	FLinearColor Text = FLinearColor(0.93f, 0.92f, 0.89f, 0.95f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colour")
-	FLinearColor DimText = FLinearColor(0.88f, 0.84f, 0.76f, 0.72f);
+	FLinearColor DimText = FLinearColor(0.86f, 0.86f, 0.84f, 0.74f);
 
 	/** The one accent: objective, progress, bombs, the hold. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colour")
-	FLinearColor Accent = FLinearColor(0.80f, 0.37f, 0.046f, 1.0f);
+	FLinearColor Accent = FLinearColor(0.98f, 0.30f, 0.035f, 1.0f); // sunset orange (round 3, 2026-11-20)
 
 	/** Only for threats and defeat. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colour")
-	FLinearColor Danger = FLinearColor(0.67f, 0.06f, 0.045f, 1.0f);
+	FLinearColor Danger = FLinearColor(0.70f, 0.02f, 0.05f, 1.0f); // crimson
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colour")
 	FLinearColor Track = FLinearColor(1.0f, 1.0f, 1.0f, 0.18f);
@@ -78,6 +79,10 @@ public:
 	/** End screens dim the view this much (the ending camera shot stays visible). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colour")
 	float EndDim = 0.3f;
+
+	/** Seconds the play HUD stays after the round ends (matches ASIGameMode::EndHoldSeconds) before the report comes in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "End")
+	float EndHoldSeconds = 1.6f;
 
 	/** Home-hit pips built (only the match's HitsToLose of them show). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Layout")
@@ -145,15 +150,15 @@ public:
 
 	/** Dark olive-black backing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate")
-	FLinearColor PlateFill = FLinearColor(0.010f, 0.012f, 0.008f, 0.45f);
+	FLinearColor PlateFill = FLinearColor(0.012f, 0.016f, 0.022f, 0.66f); // gunmetal
 
 	/** Thin amber outline round each plate. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate")
-	FLinearColor PlateLine = FLinearColor(0.80f, 0.37f, 0.046f, 0.35f);
+	FLinearColor PlateLine = FLinearColor(0.98f, 0.30f, 0.035f, 0.30f);
 
 	/** Corner brackets and inner rules. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate")
-	FLinearColor PlateTick = FLinearColor(0.80f, 0.37f, 0.046f, 0.95f);
+	FLinearColor PlateTick = FLinearColor(0.98f, 0.30f, 0.035f, 0.95f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate")
 	float PlateLineWidth = 1.0f;
@@ -185,6 +190,36 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate")
 	float RuleThickness = 1.0f;
 
+	// ---- Fighter-pilot look (reviewer 2026-11-19: "make it more top gun theme"; our own design, no film marks)
+
+	/** Slant of the body text (Slate skew; 0 = upright). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	float BodySkew = 0.14f;
+
+	/** Plates lean forward like a speed line (degrees of horizontal shear on the backing only; text stays upright). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	float PlateShear = -6.0f;
+
+	/** Half-height (px) of the tallest plate: text keeps tan(shear) x this clear of the slanted edges. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	float ShearClearHeight = 105.0f;
+
+	/** Invasion-stripe band on the outer edge of the corner plates (off: user 2026-11-20, "the three white lines concept is very bad looking"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	bool bStripes = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	int32 StripeCount = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	float StripeWidth = 3.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	FLinearColor StripeLight = FLinearColor(0.90f, 0.89f, 0.86f, 0.92f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pilot")
+	FLinearColor StripeDark = FLinearColor(0.004f, 0.004f, 0.005f, 0.92f);
+
 	// ---- Wave pips (one per bomb in the wave)
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pips")
@@ -198,11 +233,11 @@ public:
 
 	/** Bomb still to come: outline only. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pips")
-	FLinearColor PipEmpty = FLinearColor(0.88f, 0.84f, 0.76f, 0.35f);
+	FLinearColor PipEmpty = FLinearColor(0.90f, 0.90f, 0.88f, 0.35f);
 
 	/** Bomb a squadron mate stopped. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pips")
-	FLinearColor PipSquadron = FLinearColor(0.50f, 0.48f, 0.40f, 0.60f);
+	FLinearColor PipSquadron = FLinearColor(0.38f, 0.44f, 0.50f, 0.75f);
 
 	/** Home-hit markers (house silhouettes), px. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Pips")
@@ -233,7 +268,7 @@ public:
 	FLinearColor SegmentOff = FLinearColor(1.0f, 1.0f, 1.0f, 0.09f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gauges")
-	FLinearColor HullFill = FLinearColor(0.88f, 0.84f, 0.76f, 0.90f);
+	FLinearColor HullFill = FLinearColor(0.93f, 0.92f, 0.89f, 0.90f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gauges")
 	FLinearColor BoostFill = FLinearColor(0.52f, 0.62f, 0.68f, 0.90f);
@@ -258,9 +293,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")
 	float GapMeterRangeIn = 30.0f;
 
+	/** Up to this many inches the gap reads in inches; beyond it in feet (review 2026-11-18: units used to flip at 24). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")
+	float GapInchesMax = 36.0f;
+
+	/** Impact verdict stamped over the crash site of a bomb we tipped (s on screen). Review 2026-11-18. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")
+	float ImpactStampSeconds = 2.6f;
+
+	/** Squadron split line under the wave pips ("YOURS 3 · SQUADRON 5"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")
+	bool bShowSquadronSplit = true;
+
+	/** The landing verdict (FIELD / VILLAGE) sits right above the gap readout instead of at the ground point. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")
+	bool bVerdictByMeter = true;
+
+	/** Cable tags show for cables within this range (m) ahead of the player. 0 turns them off. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")
+	float CableTagRange = 1600.0f;
+
 	/** The hold band drawn on the meter. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")
-	FLinearColor BandZone = FLinearColor(0.80f, 0.37f, 0.046f, 0.40f);
+	FLinearColor BandZone = FLinearColor(0.98f, 0.30f, 0.035f, 0.40f);
 
 	/** Bracket marks either side of the gap number (px). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Plate|Gap")

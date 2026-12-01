@@ -66,14 +66,14 @@ public:
 
 	/** Launch distance behind the player (m) and sideways offset (m, alternating sides). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|NearPlayer")
-	float LaunchBehind = 220.0f;
+	float LaunchBehind = 220.0f; // 140 tried 2026-11-18: moved bomb 2 onto the village in autoplay (DEFEAT x3)
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|NearPlayer")
 	float LaunchSide = 70.0f;
 
 	/** Catch-up: this much faster than the player (m/s) until CatchUpAhead m ahead, at most CatchUpSeconds. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|NearPlayer")
-	float CatchUpExtra = 55.0f;
+	float CatchUpExtra = 55.0f; // 68 tried with the above
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|NearPlayer")
 	float CatchUpAhead = 90.0f;
@@ -83,7 +83,7 @@ public:
 
 	/** Launch height: the player's height minus this (m), within the band below. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|NearPlayer")
-	float LaunchBelowPlayer = 15.0f;
+	float LaunchBelowPlayer = 15.0f; // 45 / 25 tried 2026-11-18 with the above
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|NearPlayer")
 	FVector2D LaunchAltitudeRange = FVector2D(300.0f, 460.0f);

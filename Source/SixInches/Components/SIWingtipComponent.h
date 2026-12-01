@@ -84,6 +84,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Band")
 	float BandGapMax = 70.0f;
 
+	/** Six-inch sweet spot (review 2026-11-18, user picked "honest readout"): the band stays forgiving, but the hold fills
+	 *  up to SweetSpotBonus faster the closer the gap is to SweetSpotCm (within SweetSpotWidthCm). Provisional (C8). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Band")
+	float SweetSpotCm = 15.24f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Band")
+	float SweetSpotWidthCm = 10.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Band")
+	float SweetSpotBonus = 0.6f; // human pilots only
+
+	/** After a tip the slot camera holds for this long, then eases back to the chase view over SlotBlendOutAfterTip (s),
+	 *  so the roll-over and dive play out in the close view (review 2026-11-18: "you never see the payoff"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Slot")
+	float SlotHoldAfterTip = 0.4f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Slot")
+	float SlotBlendOutAfterTip = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Band")
 	float BandOverlapMin = 0.2f;
 
@@ -226,6 +245,9 @@ public:
 	ESISlotState GetState() const { return State; }
 	bool IsInSlot() const { return State == ESISlotState::Slot; }
 	AActor* GetTarget() const { return Target.Get(); }
+	/** The bomb our wingtip last tipped and the seconds since (the camera watches it go down). */
+	AActor* GetLastTipped() const { return LastTipped.Get(); }
+	float GetTipAge() const { return TipAge; }
 	float GetGapCm() const { return GapCm; }
 	float GetOverlap() const { return Overlap; }
 	float GetForeAft() const { return ForeAft; }
@@ -237,6 +259,10 @@ public:
 	bool IsBalanceSafe() const { return !bWakeBalance || FMath::Abs(Balance) <= BalanceSafe; }
 	float GetSide() const { return Side; }
 	float GetSlotBlend() const { return SlotBlend; }
+	/** True while the gap sits in the six-inch sweet spot (HUD colour). */
+	bool IsInSweetSpot() const { return bInBand && FMath::Abs(GapCm - SweetSpotCm) <= SweetSpotWidthCm * 0.5f; }
+	/** False until the first slot tick has measured the gap. */
+	bool IsGapKnown() const { return GapCm > -999.0f; }
 	FVector GetPlayerTip() const { return PlayerTipWorld; }
 	FVector GetTargetTip() const { return TargetTipWorld; }
 	FVector GetPreviewLocation() const { return PreviewLocation; }
@@ -263,6 +289,8 @@ private:
 	TObjectPtr<USIHealthComponent> Health;
 
 	TWeakObjectPtr<AActor> Target;
+	TWeakObjectPtr<AActor> LastTipped;
+	float TipAge = 1000.0f;
 	FSIFlightInput Input;
 	ESISlotState State = ESISlotState::Free;
 	bool bEnabled = false;

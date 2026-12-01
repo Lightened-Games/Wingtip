@@ -5,6 +5,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace
 {
@@ -78,6 +80,11 @@ void ASIPuffActor::Init(const FSIPuffSpec& InSpec, int32 Seed)
 		B->SetRelativeLocation(Off);
 		B->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		B->CastShadow = false;
+		// Keep FX out of Lumen / distance-field / ray-tracing scene updates: adding and rebuilding them there caused the render hitches.
+		B->bAffectDynamicIndirectLighting = false;
+		B->bAffectDistanceFieldLighting = false;
+		B->bVisibleInRayTracing = false;
+		B->SetGenerateOverlapEvents(false);
 		B->AddElement(MID, nullptr, false, Spec.SizeStart, Spec.SizeStart, nullptr);
 		B->RegisterComponent();
 		Sprites.Add(B);
@@ -116,7 +123,14 @@ void ASIPuffActor::Tick(float DeltaSeconds)
 			return;
 		}
 	}
-	MID->SetScalarParameterValue(TEXT("Opacity"), Spec.Opacity * FadeIn * FadeOut * (1.0f - FMath::Pow(T, 2.5f)));
+	// Fade out as the camera gets inside a puff (review 2026-11-18: a burst beside the plane filled a quarter of the screen).
+	float NearFade = 1.0f;
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		const float D = FVector::Dist(Cam->GetCameraLocation(), GetActorLocation()) - Spec.Spread;
+		NearFade = FMath::Clamp((D - Size * 0.5f) / FMath::Max(Size, 1.0f), 0.0f, 1.0f);
+	}
+	MID->SetScalarParameterValue(TEXT("Opacity"), Spec.Opacity * FadeIn * FadeOut * NearFade * (1.0f - FMath::Pow(T, 2.5f)));
 	MID->SetScalarParameterValue(TEXT("Phase"), FMath::Min(T * 0.98f + 0.0f, 0.999f));
 	// Resizing a billboard rebuilds its render proxy: only do it when the size has moved noticeably (smoke grows slowly).
 	if (FMath::Abs(Size - LastSize) > FMath::Max(LastSize, 1.0f) * ResizeStep)

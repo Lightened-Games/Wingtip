@@ -75,6 +75,11 @@ void USITippableComponent::Tip(float LiftedSide)
 		return;
 	}
 	TipSide = LiftedSide;
+	TipAge = 0.0f;
+	if (USIAirspaceSubsystem* Air = Airspace())
+	{
+		GroundZ = Air->GetGroundHeight(GetOwner()->GetActorLocation());
+	}
 	SetState(ESIAutopilotState::Tipped);
 }
 
@@ -89,19 +94,24 @@ FVector USITippableComponent::PredictTipImpact(float LiftedSide) const
 	// Same kinematics as the Tipped branch below, stepped ahead.
 	FVector P = Owner->GetActorLocation();
 	FRotator R = Rot;
+	float S = Speed;
 	const float Dt = 0.08f;
 	float RollDone = FMath::Abs(R.Roll) / FMath::Max(TipRollTarget, 1.0f);
+	float G = Air->GetGroundHeight(P);
 	for (int32 i = 0; i < 160; ++i)
 	{
+		const float Left = FMath::Max(TipFallSeconds - i * Dt, Dt);
 		const float TargetRoll = -LiftedSide * TipRollTarget;
 		R.Roll = FMath::FixedTurn(R.Roll, TargetRoll, TipRollRate * Dt);
 		RollDone = FMath::Abs(R.Roll) / FMath::Max(TipRollTarget, 1.0f);
 		R.Pitch = FMath::Max(-TipMaxDive, R.Pitch - TipPitchRate * Dt * FMath::Clamp(RollDone * 1.6f, 0.2f, 1.0f));
 		R.Yaw += -LiftedSide * TipYawRate * Dt;
-		P += FRotator(R.Pitch, R.Yaw, 0.0f).Vector() * Speed * SI_CM * Dt;
-		if (i % 3 == 0 || P.Z < 40000.0f)
+		S = FMath::Min(S + TipDiveAccel * Dt, CruiseSpeed + TipDiveExtra);
+		const FVector V = FRotator(R.Pitch, R.Yaw, 0.0f).Vector() * S * SI_CM;
+		P += V * Dt;
+		P.Z += FMath::Min(0.0f, -(P.Z - G) / Left - V.Z) * Dt;
 		{
-			const float G = Air->GetGroundHeight(P);
+			G = Air->GetGroundHeight(P);
 			if (P.Z <= G + 100.0f)
 			{
 				P.Z = G;
@@ -121,8 +131,10 @@ void USITippableComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		return;
 	}
-	const float Dt = FMath::Min(DeltaTime, 0.05f);
-	Age += Dt;
+	const float RealDt = FMath::Min(DeltaTime, 0.05f);
+	Age += RealDt;
+	// A tipped bomb runs its fall on a faster clock (same path, less screen time).
+	const float Dt = State == ESIAutopilotState::Tipped ? RealDt * TipPlaySpeed : RealDt;
 	FVector P = Owner->GetActorLocation();
 	USIAirspaceSubsystem* Air = Airspace();
 
@@ -184,6 +196,8 @@ void USITippableComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		const float RollDone = FMath::Abs(Rot.Roll) / FMath::Max(TipRollTarget, 1.0f);
 		Rot.Pitch = FMath::Max(-TipMaxDive, Rot.Pitch - TipPitchRate * Dt * FMath::Clamp(RollDone * 1.6f, 0.2f, 1.0f));
 		Rot.Yaw += -TipSide * TipYawRate * Dt;
+		Speed = FMath::Min(Speed + TipDiveAccel * Dt, CruiseSpeed + TipDiveExtra);
+		TipAge += Dt;
 		break;
 	}
 	case ESIAutopilotState::TownDive:
@@ -196,6 +210,13 @@ void USITippableComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 
 	BumpVel *= FMath::Exp(-3.0f * Dt);
 	P += FRotator(Rot.Pitch, Rot.Yaw, 0.0f).Vector() * Speed * SI_CM * Dt + BumpVel * Dt;
+	if (State == ESIAutopilotState::Tipped)
+	{
+		// Timed fall: sink whatever the dive alone would not cover, so the crash lands TipFallSeconds after the tip.
+		const float Vz = FRotator(Rot.Pitch, Rot.Yaw, 0.0f).Vector().Z * Speed * SI_CM;
+		const float Left = FMath::Max(TipFallSeconds - TipAge, Dt);
+		P.Z += FMath::Min(0.0f, -(P.Z - GroundZ) / Left - Vz) * Dt;
+	}
 	Owner->SetActorLocationAndRotation(P, Rot);
 
 	if (State != ESIAutopilotState::Cruise && Air)

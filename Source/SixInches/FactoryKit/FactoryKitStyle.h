@@ -53,6 +53,7 @@ namespace FactoryKitStyle
 			Info = FCoreStyle::GetDefaultFontStyle(Typeface, Size);
 		}
 		Info.LetterSpacing = LetterSpacing;
+		Info.SkewAmount = Typeface == S->TitleTypeface ? S->TitleSkew : S->BodySkew;
 		return Info;
 	}
 

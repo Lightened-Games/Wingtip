@@ -41,6 +41,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	bool bHitStopOnContact = false;
 
+	/** Freeze-frame on any damage. Off: in flight the 50 ms stop read as lag (user 2026-11-18: "it should use sound or something to show damage not glitching"); hits use sound, shake, sparks and the vignette. */
+	UPROPERTY(EditAnywhere, Category = "Tuning|HitStop")
+	bool bHitStopOnDamage = false;
+
 	/** Turbulence camera shake scale while in the slot. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	float SlotBuffetShakeScale = 0.3f;
@@ -88,5 +92,6 @@ private:
 
 	float LastHitStop = -10.0f;
 	float VapourTimer = 0.0f;
+	float DamageSmokeTimer = 0.0f;
 	bool bHitStopActive = false;
 };

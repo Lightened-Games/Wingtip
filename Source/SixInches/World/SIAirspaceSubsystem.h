@@ -82,6 +82,7 @@ public:
 	// ---- cables
 	void RegisterCable(const FVector& Top, const FVector& Bottom);
 	float DistanceToNearestCable(const FVector& Location) const;
+	const TArray<FSICable>& GetCables() const { return Cables; }
 
 	// ---- landmarks (cm), set by the game mode from the match config
 	float TownLineX = 645000.0f;

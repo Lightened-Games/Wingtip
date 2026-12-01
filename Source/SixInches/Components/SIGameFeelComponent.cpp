@@ -88,7 +88,7 @@ void USIGameFeelComponent::HandleDamaged(float Amount, ESIDamageSource Source, f
 {
 	// Hit-stop is for real hits (flak, cable). A wingtip scrape in the slot happens in a run of small contacts and
 	// repeated 50 ms freezes read as lag there (user, 2026-11-13), so scrapes get the shake, sparks and sound only.
-	if ((Source != ESIDamageSource::Contact || bHitStopOnContact) && Amount >= HitStopMinDamage)
+	if (bHitStopOnDamage && (Source != ESIDamageSource::Contact || bHitStopOnContact) && Amount >= HitStopMinDamage)
 	{
 		HitStop();
 	}
@@ -97,6 +97,30 @@ void USIGameFeelComponent::HandleDamaged(float Amount, ESIDamageSource Source, f
 	if (Source == ESIDamageSource::Flak)
 	{
 		USIAudioLibrary::PlaySynth2D(this, USIAudioLibrary::FlakHit(), 0.9f);
+		// Shrapnel strikes: sparks and a puff off the airframe, so the hit reads on screen.
+		if (const AActor* Owner = GetOwner())
+		{
+			FSIPuffSpec Hit;
+			Hit.Material = ESIPuffMaterial::Glow;
+			Hit.bSoftDot = true;
+			Hit.Count = 9;
+			Hit.Spread = 350.0f;
+			Hit.Life = 0.5f;
+			Hit.SizeStart = 70.0f;
+			Hit.SizeEnd = 20.0f;
+			Hit.Color = FLinearColor(1.0f, 0.75f, 0.35f);
+			Hit.Glow = 3.0f;
+			ASIPuffActor::Spawn(GetWorld(), Hit, Owner->GetActorLocation() + FVector(0.0f, 0.0f, 60.0f));
+			FSIPuffSpec Puff;
+			Puff.Count = 2;
+			Puff.Spread = 120.0f;
+			Puff.Life = 1.6f;
+			Puff.SizeStart = 150.0f;
+			Puff.SizeEnd = 600.0f;
+			Puff.Color = FLinearColor(0.06f, 0.06f, 0.06f);
+			Puff.Opacity = 0.8f;
+			ASIPuffActor::Spawn(GetWorld(), Puff, Owner->GetActorLocation());
+		}
 	}
 }
 
@@ -238,6 +262,40 @@ void USIGameFeelComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		const float P = Wingtip->GetProgress();
 		HoldSynth->SetDrive(P);
 		HoldSynth->SetLoopVolume(bSlot && (Wingtip->IsInBand() || P > 0.02f) ? HoldVolume * (0.35f + 0.65f * P) : 0.0f);
+	}
+
+	// Damage builds up on the airframe (reviewer 2026-11-18: "the damage building up"): below 85 % hull the engine trails
+	// smoke, thicker and darker as the hull drops, with flames under 45 %.
+	const AActor* Me = GetOwner();
+	if (const USIHealthComponent* H = Me ? Me->FindComponentByClass<USIHealthComponent>() : nullptr)
+	{
+		const float Hull = H->GetHealth01();
+		DamageSmokeTimer -= DeltaTime;
+		if (Hull < 0.85f && DamageSmokeTimer <= 0.0f && !Flight->IsCrashed())
+		{
+			const float Dmg = FMath::Clamp((0.85f - Hull) / 0.85f, 0.0f, 1.0f);
+			DamageSmokeTimer = FMath::Lerp(0.16f, 0.06f, Dmg);
+			const FVector Engine = Me->GetActorLocation() + Me->GetActorRotation().RotateVector(FVector(250.0f, 0.0f, -20.0f));
+			FSIPuffSpec Smoke;
+			Smoke.Life = FMath::Lerp(1.2f, 2.4f, Dmg);
+			Smoke.SizeStart = FMath::Lerp(80.0f, 160.0f, Dmg);
+			Smoke.SizeEnd = FMath::Lerp(380.0f, 900.0f, Dmg);
+			const float Grey = FMath::Lerp(0.35f, 0.04f, Dmg);
+			Smoke.Color = FLinearColor(Grey, Grey, Grey);
+			Smoke.Opacity = FMath::Lerp(0.45f, 0.9f, Dmg);
+			ASIPuffActor::Spawn(GetWorld(), Smoke, Engine);
+			if (Hull < 0.45f)
+			{
+				FSIPuffSpec Flame;
+				Flame.Material = ESIPuffMaterial::Glow;
+				Flame.Life = 0.3f;
+				Flame.SizeStart = 120.0f;
+				Flame.SizeEnd = 60.0f;
+				Flame.Color = FLinearColor(1.0f, 0.45f, 0.1f);
+				Flame.Glow = 2.6f;
+				ASIPuffActor::Spawn(GetWorld(), Flame, Engine);
+			}
+		}
 	}
 
 	// Vapour off the tips in hard pulls at speed, and steadily off the inner tip while in the band.

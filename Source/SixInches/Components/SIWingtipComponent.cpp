@@ -82,7 +82,14 @@ void USIWingtipComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const float Dt = FMath::Min(DeltaTime, 0.05f);
 	NoiseTime += Dt;
-	SlotBlend = FMath::FInterpConstantTo(SlotBlend, State == ESISlotState::Slot ? 1.0f : 0.0f, Dt, 1.0f / 0.6f);
+	TipAge += Dt;
+	{
+		// After our own tip the close view lingers, then eases out slowly, so the roll-over stays on screen.
+		const bool bPostTip = TipAge < SlotHoldAfterTip + SlotBlendOutAfterTip;
+		const bool bHold = State == ESISlotState::Slot || TipAge < SlotHoldAfterTip;
+		const float Rate = bHold ? 1.0f / 0.6f : 1.0f / (bPostTip ? FMath::Max(SlotBlendOutAfterTip, 0.1f) : 0.6f);
+		SlotBlend = FMath::FInterpConstantTo(SlotBlend, bHold ? 1.0f : 0.0f, Dt, Rate);
+	}
 	ContactCool = FMath::Max(0.0f, ContactCool - Dt);
 	Reentry = FMath::Max(0.0f, Reentry - Dt);
 	if (!bEnabled || !Flight || Flight->IsCrashed())
@@ -134,7 +141,7 @@ void USIWingtipComponent::TickFree(float Dt)
 		const bool bAligned = FVector::DotProduct(Rot.Vector(), F) > 0.8f;
 		// No entry while our tip is already over and inside its wing (the first bomb catches up over us): it would have to
 		// come down through the wing. Free flight keeps the planes apart until we are beside or below it.
-		const bool bOverItsWing = false; // entry block (Lat < 0 && Vert > -0.1) lost a round; off
+		const bool bOverItsWing = Lat < 0.0f && Vert > -0.1f;
 		if (bAligned && !bOverItsWing && FMath::Abs(Fwd) < SlotEnterForeAft && Lat > -3.0f && Lat < SlotEnterLateral && FMath::Abs(Vert) < SlotEnterVertical
 			&& FMath::Abs(SpeedDelta) < SlotEnterSpeedDelta)
 		{
@@ -386,12 +393,17 @@ void USIWingtipComponent::TickSlot(float Dt)
 	}
 	if (bInBand && IsBalanceSafe())
 	{
-		const float GapErr = GapCm < BandGapIdeal ? (BandGapIdeal - GapCm) / FMath::Max(BandGapIdeal - BandGapMin, 0.1f)
-			: (GapCm - BandGapIdeal) / FMath::Max(BandGapMax - BandGapIdeal, 0.1f);
+		// No gap error anywhere from the six-inch sweet spot up to the ideal (the bot's 30 cm), so six inches is never slower.
+		// Human pilots only: the bot keeps its proven hold timing (with it, bomb 2 tipped onto the village, 2026-11-18).
+		const bool bSweetOn = SweetSpotBonus > 0.0f && !(Flow && Flow->IsBotDriving());
+		const float IdealLo = bSweetOn ? FMath::Min(SweetSpotCm, BandGapIdeal) : BandGapIdeal;
+		const float GapErr = GapCm < IdealLo ? (IdealLo - GapCm) / FMath::Max(IdealLo - BandGapMin, 0.1f)
+			: GapCm > BandGapIdeal ? (GapCm - BandGapIdeal) / FMath::Max(BandGapMax - BandGapIdeal, 0.1f) : 0.0f;
 		const float OvErr = Overlap < BandOverlapIdeal ? (BandOverlapIdeal - Overlap) / FMath::Max(BandOverlapIdeal - BandOverlapMin, 0.01f)
 			: (Overlap - BandOverlapIdeal) / FMath::Max(BandOverlapMax - BandOverlapIdeal, 0.01f);
 		const float Err = FMath::Clamp(FMath::Max(GapErr, OvErr), 0.0f, 1.0f);
-		Progress += Dt / FMath::Lerp(TipTimeBest, TipTimeEdge, Err);
+		const float Sweet = 1.0f - FMath::Clamp(FMath::Abs(GapCm - SweetSpotCm) / FMath::Max(SweetSpotWidthCm, 0.1f), 0.0f, 1.0f);
+		Progress += Dt * (1.0f + (bSweetOn ? SweetSpotBonus * Sweet : 0.0f)) / FMath::Lerp(TipTimeBest, TipTimeEdge, Err);
 	}
 	else
 	{
@@ -422,7 +434,11 @@ void USIWingtipComponent::TickSlot(float Dt)
 		T->Tip(Side);
 		Progress = 0.0f;
 		OnBombTipped.Broadcast(Bomb, Predicted);
-		ExitSlot(true);
+		LastTipped = Bomb;
+		TipAge = 0.0f;
+		// Ease out of the slot and fly on beside it (the break-away climb made the plane and camera jump away from
+		// the roll-over, reviewer 2026-11-18); the clearance guard keeps the two apart.
+		ExitSlot(false);
 		return;
 	}
 

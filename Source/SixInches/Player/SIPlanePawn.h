@@ -100,17 +100,17 @@ public:
 	float SpeedFOVKick = 8.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
-	float CameraRollFollow = 0.3f;
+	float CameraRollFollow = 0.12f; // was 0.3: a steeply tilted horizon read as a white stripe (reviewer 2026-11-18)
 
 	/** Slot cam: behind the two wingtips, out toward the player's plane, at wing height. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
-	float SlotBack = 1700.0f;
+	float SlotBack = 1900.0f; // was 1700 (review 2026-11-18: our plane cut off at the edge)
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
 	float SlotOut = -150.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
-	float SlotUp = 280.0f;
+	float SlotUp = 110.0f; // was 280: nearer wing height so the vertical gap between the wings reads
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
 	float SlotLookAhead = 1400.0f;
@@ -129,6 +129,18 @@ public:
 	/** Slot camera rotation follow rate (1/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	float SlotRotationRate = 6.0f;
+
+	/** 0 = slot cam centred on the wingtips, 1 = on the two fuselages' midpoint (both planes in frame). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
+	float SlotFrameBodies = 0.6f;
+
+	/** The camera keeps at least this far (cm) from the bomb it is working or just tipped. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
+	float CameraBombClearance = 900.0f;
+
+	/** How far the tip-watch turns the view toward the falling bomb (0..1; was a fixed 0.5). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
+	float TipWatchLookWeight = 0.5f; // user 2026-11-18 lowered it from 0.7 ("don't go completely low")
 
 	/** Pace assist for human pilots: near a bomb (same heading, within range) the engine holds a closing speed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Assist")
@@ -158,6 +170,26 @@ private:
 	float JitterTimer = 0.0f;
 	int32 JitterFrames = 0;
 	float SlotYaw = 0.0f;
+	FVector AnchorFromPlayer = FVector::ZeroVector;
+	// Tip watch: the camera turns to follow the bomb we tipped through the roll, the dive and the crash.
+	float WatchWeight = 0.0f;
+	FVector WatchLoc = FVector::ZeroVector;
+	float WatchGoneTime = 0.0f;
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
+	float TipWatchSeconds = 7.0f;
+	/** Seconds the camera stays on the impact once the bomb is down. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Camera")
+	float TipWatchAfterImpact = 1.0f;
+
+	/** FOV narrowing toward a far crash (deg). 0: a 30 deg zoom made the virtual shadow maps redraw at a new resolution, 50-140 ms render hitches (2026-11-18). */
+	UPROPERTY(EditAnywhere, Category = "Camera|TipWatch")
+	float TipWatchZoom = 0.0f; // was 1.8 (user 2026-11-18: tip sequence too long)
+	/** Steepest the crash-watch camera may look down (deg). User 2026-11-18: "don't go completely low for the camera". */
+	UPROPERTY(EditAnywhere, Category = "Camera|TipWatch")
+	float TipWatchMaxDown = 12.0f;
+private:
 
 public:
 

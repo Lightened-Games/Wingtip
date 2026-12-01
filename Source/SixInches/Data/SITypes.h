@@ -37,7 +37,8 @@ enum class ESIZoneKind : uint8
 	Farm,
 	Village,
 	Church,
-	Town
+	Town,
+	Lake
 };
 
 UENUM(BlueprintType)
@@ -320,6 +321,7 @@ namespace SIZones
 		switch (Kind)
 		{
 		case ESIZoneKind::River:   return NSLOCTEXT("SixInches", "ZoneRiver", "RIVER");
+		case ESIZoneKind::Lake:    return NSLOCTEXT("SixInches", "ZoneLake", "LAKE");
 		case ESIZoneKind::Woods:   return NSLOCTEXT("SixInches", "ZoneWoods", "WOODS");
 		case ESIZoneKind::Sea:     return NSLOCTEXT("SixInches", "ZoneSea", "SEA");
 		case ESIZoneKind::Farm:    return NSLOCTEXT("SixInches", "ZoneFarm", "FARM");

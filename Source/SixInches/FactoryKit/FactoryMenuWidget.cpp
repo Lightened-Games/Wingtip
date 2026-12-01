@@ -58,10 +58,28 @@ UWidget* UFactoryMenuWidget::WrapInCard(UWidget* Content)
 	Line->SetPadding(FMargin(1.0f));
 	UBorder* Fill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 	Fill->SetBrush(FillBrush(S->MenuCardFill, 2.0f));
-	Fill->SetPadding(S->MenuCardPadding);
+	FMargin CardPad = S->MenuCardPadding;
+	const int32 NStripes = FMath::Clamp(S->CardStripeCount, 0, 9);
+	if (NStripes > 0) { CardPad.Left += NStripes * S->CardStripeWidth + 6.0f; }
+	Fill->SetPadding(CardPad);
 	Fill->SetContent(Content);
 	Line->SetContent(Fill);
 	O->AddChildToOverlay(Line);
+	if (NStripes > 0)
+	{
+		// Stripe band down the left edge (light, dark, light...).
+		UHorizontalBox* Band = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CardStripes"));
+		for (int32 i = 0; i < NStripes; ++i)
+		{
+			UImage* Bar = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+			Bar->SetBrush(FactoryKitStyle::SizedBrush(FVector2D(S->CardStripeWidth, 2.0f), i % 2 == 0 ? S->CardStripeLight : S->CardStripeDark));
+			Band->AddChildToHorizontalBox(Bar)->SetVerticalAlignment(VAlign_Fill);
+		}
+		UOverlaySlot* BS = O->AddChildToOverlay(Band);
+		BS->SetHorizontalAlignment(HAlign_Left);
+		BS->SetVerticalAlignment(VAlign_Fill);
+		BS->SetPadding(FMargin(18.0f, 20.0f, 0.0f, 20.0f));
+	}
 	const EHorizontalAlignment H[] = { HAlign_Left, HAlign_Right, HAlign_Left, HAlign_Right };
 	const EVerticalAlignment V[] = { VAlign_Top, VAlign_Top, VAlign_Bottom, VAlign_Bottom };
 	for (int32 c = 0; c < 4; ++c)
@@ -144,7 +162,22 @@ void UFactoryMenuWidget::BuildTree()
 		UTextBlock* CardHead = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CardHeader"));
 		FactoryKitStyle::Apply(CardHead, S->TitleTypeface, S->SmallSize, S->DimColor, 300);
 		CardHead->SetText(S->MenuCardHeader);
-		Column->AddChildToVerticalBox(CardHead)->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 8.0f));
+		if (UTexture2D* BadgeTex = S->BadgeTexture.LoadSynchronous())
+		{
+			// Badge, then the header line beside it.
+			UHorizontalBox* HeadRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CardHeadRow"));
+			UImage* Badge = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Badge"));
+			Badge->SetBrush(FactoryKitStyle::SizedBrush(S->BadgeSize, FLinearColor::White, BadgeTex));
+			HeadRow->AddChildToHorizontalBox(Badge)->SetVerticalAlignment(VAlign_Center);
+			UHorizontalBoxSlot* HS1 = HeadRow->AddChildToHorizontalBox(CardHead);
+			HS1->SetVerticalAlignment(VAlign_Center);
+			HS1->SetPadding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
+			Column->AddChildToVerticalBox(HeadRow)->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 8.0f));
+		}
+		else
+		{
+			Column->AddChildToVerticalBox(CardHead)->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 8.0f));
+		}
 		Column->AddChildToVerticalBox(Hairline(WidgetTree, S->MenuCardLine))->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 18.0f));
 	}
 	const float M = S->MenuEdgeMargin;
@@ -308,11 +341,17 @@ void UFactoryMenuWidget::AddRow(EItem Item)
 	}
 	UHorizontalBox* H = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	UImage* Bar = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-	Bar->SetBrush(FactoryKitStyle::SizedBrush(FVector2D(bPlate ? 4.0f : 3.0f, Size * 1.05f), S->AccentColor));
+	UTexture2D* MarkerTex = bPlate ? S->SelectMarkerTexture.LoadSynchronous() : nullptr;
+	Bar->SetBrush(MarkerTex ? FactoryKitStyle::SizedBrush(S->SelectMarkerSize, FLinearColor::White, MarkerTex)
+	                        : FactoryKitStyle::SizedBrush(FVector2D(bPlate ? 4.0f : 3.0f, Size * 1.05f), S->AccentColor));
 	Bar->SetRenderOpacity(0.0f);
 	UHorizontalBoxSlot* BS = H->AddChildToHorizontalBox(Bar);
-	BS->SetVerticalAlignment(bPlate ? VAlign_Fill : VAlign_Center);
-	BS->SetPadding(FMargin(0.0f, 0.0f, bPlate ? 18.0f : 16.0f, 0.0f));
+	BS->SetVerticalAlignment(MarkerTex ? VAlign_Center : (bPlate ? VAlign_Fill : VAlign_Center));
+	BS->SetPadding(FMargin(MarkerTex ? 14.0f : 0.0f, 0.0f, bPlate ? 18.0f : 16.0f, 0.0f));
+	if (bPlate && !FMath::IsNearlyZero(S->ButtonShear))
+	{
+		Hit->SetRenderShear(FVector2D(S->ButtonShear, 0.0f));
+	}
 	UTextBlock* T = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	FactoryKitStyle::Apply(T, bMain ? S->TitleTypeface : S->BodyTypeface, Size, S->DimColor, S->MenuLetterSpacing);
 	UTextBlock* V = nullptr;

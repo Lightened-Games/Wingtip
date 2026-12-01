@@ -204,45 +204,93 @@ void ASIFlyingBomb::HandleImpact(FVector Location, bool bTipped)
 	{
 		return;
 	}
-	// Flash, fireball, dirt, then a column of smoke that hangs over the spot (and the turbulence that comes with it).
+	// Reviewer 2026-11-18: "the blast is a flat orange ball in the air" and "white haze from 1:08" (six 165 m grey columns
+	// rose to our height). Now: a short flash of several small sprites, a rolling fireball that darkens as it climbs,
+	// sparks and dirt thrown out, fire burning on the ground, and dark smoke that stays low (well under the fighters).
+	const int32 Seed = Autopilot ? Autopilot->Index * 31 : 7;
 	FSIPuffSpec Flash;
 	Flash.Material = ESIPuffMaterial::Glow;
-	Flash.Count = 3;
-	Flash.Spread = 900.0f;
-	Flash.Life = 0.9f;
-	Flash.SizeStart = 2500.0f;
-	Flash.SizeEnd = 6000.0f;
-	Flash.Color = FLinearColor(1.0f, 0.62f, 0.28f);
-	Flash.Glow = 3.0f;
-	ASIPuffActor::Spawn(World, Flash, Location + FVector(0.0f, 0.0f, 800.0f));
+	Flash.Count = 5;
+	Flash.Spread = 450.0f;
+	Flash.Life = 0.22f;
+	Flash.SizeStart = 800.0f;
+	Flash.SizeEnd = 2400.0f;
+	Flash.Color = FLinearColor(1.0f, 0.82f, 0.55f);
+	Flash.Glow = 3.4f;
+	ASIPuffActor::Spawn(World, Flash, Location + FVector(0.0f, 0.0f, 250.0f), Seed + 1);
 
-	FSIPuffSpec Dirt;
-	Dirt.Count = 6;
-	Dirt.Spread = 1500.0f;
-	Dirt.Life = 3.5f;
-	Dirt.SizeStart = 2000.0f;
-	Dirt.SizeEnd = 5500.0f;
-	Dirt.Color = FLinearColor(0.16f, 0.12f, 0.08f);
-	Dirt.Opacity = 0.95f;
-	Dirt.Rise = 900.0f;
-	ASIPuffActor::Spawn(World, Dirt, Location + FVector(0.0f, 0.0f, 1000.0f));
-
-	for (int32 i = 0; i < 6; ++i)
+	for (int32 i = 0; i < 3; ++i)
 	{
-		FSIPuffSpec Col;
-		Col.Count = 2;
-		Col.Spread = 1200.0f;
-		Col.Delay = 0.4f + i * 0.5f;
-		Col.Life = TurbulenceLife * 0.9f;
-		Col.SizeStart = 3500.0f + i * 600.0f;
-		Col.SizeEnd = 9000.0f + i * 1500.0f;
-		Col.Color = FLinearColor(0.22f, 0.21f, 0.2f);
-		Col.Opacity = 0.75f - i * 0.07f;
-		Col.Rise = 700.0f + i * 220.0f;
-		Col.Velocity = FVector(0.0f, 0.0f, 1500.0f);
-		ASIPuffActor::Spawn(World, Col, Location + FVector(0.0f, 0.0f, 1500.0f + i * 1800.0f), Autopilot->Index * 31 + i);
+		FSIPuffSpec Fireball;
+		Fireball.Material = ESIPuffMaterial::Glow;
+		Fireball.Count = 4;
+		Fireball.Spread = 500.0f + 150.0f * i;
+		Fireball.Delay = 0.05f * i;
+		Fireball.Life = 0.9f + 0.25f * i;
+		Fireball.SizeStart = 1000.0f;
+		Fireball.SizeEnd = 3000.0f + 500.0f * i;
+		Fireball.Color = FLinearColor(1.0f, 0.42f - 0.08f * i, 0.1f);
+		Fireball.Glow = 2.6f - 0.5f * i;
+		Fireball.Rise = 500.0f;
+		Fireball.Velocity = FVector(0.0f, 0.0f, 900.0f);
+		ASIPuffActor::Spawn(World, Fireball, Location + FVector(0.0f, 0.0f, 300.0f + 200.0f * i), Seed + 2 + i);
 	}
 
+	FSIPuffSpec Sparks;
+	Sparks.Material = ESIPuffMaterial::Glow;
+	Sparks.bSoftDot = true;
+	Sparks.Count = 14;
+	Sparks.Spread = 1400.0f;
+	Sparks.Life = 1.4f;
+	Sparks.SizeStart = 90.0f;
+	Sparks.SizeEnd = 30.0f;
+	Sparks.Color = FLinearColor(1.0f, 0.7f, 0.3f);
+	Sparks.Glow = 3.0f;
+	Sparks.Velocity = FVector(0.0f, 0.0f, 1800.0f);
+	Sparks.Drag = 1.2f;
+	ASIPuffActor::Spawn(World, Sparks, Location + FVector(0.0f, 0.0f, 300.0f), Seed + 6);
+
+	FSIPuffSpec Dirt;
+	Dirt.Count = 7;
+	Dirt.Spread = 1100.0f;
+	Dirt.Life = 3.0f;
+	Dirt.SizeStart = 900.0f;
+	Dirt.SizeEnd = 2600.0f;
+	Dirt.Color = FLinearColor(0.13f, 0.1f, 0.07f);
+	Dirt.Opacity = 0.9f;
+	Dirt.Rise = 250.0f;
+	ASIPuffActor::Spawn(World, Dirt, Location + FVector(0.0f, 0.0f, 400.0f), Seed + 7);
+
+	// Fire left burning in the crater.
+	FSIPuffSpec Fire;
+	Fire.Material = ESIPuffMaterial::Glow;
+	Fire.Count = 5;
+	Fire.Spread = 420.0f;
+	Fire.Delay = 0.4f;
+	Fire.Life = 6.5f;
+	Fire.SizeStart = 1000.0f;
+	Fire.SizeEnd = 1300.0f;
+	Fire.Color = FLinearColor(1.0f, 0.38f, 0.08f);
+	Fire.Glow = 2.2f;
+	Fire.Rise = 40.0f;
+	ASIPuffActor::Spawn(World, Fire, Location + FVector(0.0f, 0.0f, 200.0f), Seed + 8);
+
+	// Dark smoke rolling up from the fire: staggered, kept low (tops out around 60-90 m).
+	for (int32 i = 0; i < 5; ++i)
+	{
+		FSIPuffSpec Col;
+		Col.Count = 3;
+		Col.Spread = 500.0f + 120.0f * i;
+		Col.Delay = 0.5f + i * 0.8f;
+		Col.Life = 9.0f;
+		Col.SizeStart = 1600.0f + i * 200.0f;
+		Col.SizeEnd = 4600.0f + i * 500.0f;
+		Col.Color = FLinearColor(0.045f, 0.042f, 0.04f);
+		Col.Opacity = 0.85f - i * 0.08f;
+		Col.Rise = 380.0f + i * 60.0f;
+		Col.Velocity = FVector(0.0f, 0.0f, 300.0f);
+		ASIPuffActor::Spawn(World, Col, Location + FVector(0.0f, 0.0f, 600.0f + i * 500.0f), Seed + 10 + i);
+	}
 	if (USIAirspaceSubsystem* Air = World->GetSubsystem<USIAirspaceSubsystem>())
 	{
 		Air->AddTurbulence(Location, TurbulenceRadius, TurbulenceHeight, TurbulenceLife, 1.0f);

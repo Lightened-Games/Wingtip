@@ -15,6 +15,7 @@ namespace
 		case ESIZoneKind::Town:    return 6;
 		case ESIZoneKind::Farm:    return 5;
 		case ESIZoneKind::River:   return 4;
+		case ESIZoneKind::Lake:    return 4;
 		case ESIZoneKind::Woods:   return 3;
 		case ESIZoneKind::Sea:     return 2;
 		default:                   return 1;

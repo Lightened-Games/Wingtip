@@ -37,14 +37,27 @@ public:
 	float TipRollTarget = 125.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float TipRollRate = 75.0f;
+	float TipRollRate = 160.0f; // was 75: the roll-over is the money shot, quicker and readable (reviewer 2026-11-18)
 
 	/** Nose-down rate after the roll (deg/s) and the steepest dive. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float TipPitchRate = 20.0f;
+	float TipPitchRate = 60.0f; // was 30 (user 2026-11-18: falls took too long)
+	/** Tipped: the bomb gathers speed as it dives (m/s per s, up to cruise + TipDiveExtra), so the crash comes within a few seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
+	float TipDiveAccel = 90.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
+	float TipDiveExtra = 200.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float TipMaxDive = 55.0f;
+	float TipMaxDive = 70.0f;
+
+	/** A tipped bomb reaches the ground within this many seconds (extra sink is added when the dive alone is slower). User 2026-11-18: "going down for 2 seconds is enough". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning", meta = (ClampMin = "0.5"))
+	float TipFallSeconds = 2.0f;
+
+	/** The tipped fall plays this much faster than real time: same path and landing spot, shorter on screen (2.0 / 1.6 = 1.25 s). User 2026-11-18: "still taking too long". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning", meta = (ClampMin = "1.0"))
+	float TipPlaySpeed = 4.0f; // 2.0 / 4 = 0.5 s (user 2026-11-18: "reduce the falling plane to 0.5 seconds only")
 
 	/** Turn toward the low wing while diving (deg/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
@@ -92,6 +105,8 @@ public:
 
 	/** Final-wave bombs fly the player's way, not at the town: after this many metres they dive (a home hit if not tipped). */
 	void SetDiveAfter(float Meters) { DiveAfter = Meters; }
+	/** True for final-wave bombs that dive on their own after a set run. */
+	bool WillDiveOnItsOwn() const { return DiveAfter > 0.0f; }
 	float GetLift() const { return Lift; }
 	FRotator GetFlightRotation() const { return Rot; }
 
@@ -123,5 +138,6 @@ private:
 	FVector BumpVel = FVector::ZeroVector;
 	float GroundTimer = 0.0f;
 	float GroundZ = 0.0f;
+	float TipAge = 0.0f;
 	bool bLaunched = false;
 };

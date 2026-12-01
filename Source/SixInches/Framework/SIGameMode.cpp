@@ -38,6 +38,14 @@
 #include "UnrealClient.h"
 #include "RenderCore.h"
 #include "EngineUtils.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraActor.h"
 #include "GameFramework/Info.h"
@@ -68,9 +76,70 @@ ASIGameMode::ASIGameMode()
 	Config = TSoftObjectPtr<USIMatchConfig>(FSoftObjectPath(TEXT("/Game/SixInches/Data/DA_SIMatchConfig.DA_SIMatchConfig")));
 }
 
+void ASIGameMode::ApplySunset()
+{
+	if (!bSunset)
+	{
+		return;
+	}
+	// The light points from the sun: opposite its azimuth, tipped down by its elevation.
+	const FRotator LightRot(-SunElevation, SunAzimuth + 180.0f, 0.0f);
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	{
+		It->SetActorRotation(LightRot);
+		if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+		{
+			Light->SetIntensity(SunLux);
+			Light->SetTemperature(SunTemperature);
+			Light->SetUseTemperature(true);
+		}
+	}
+	for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+	{
+		if (USkyLightComponent* Sky = It->GetLightComponent())
+		{
+			Sky->SetIntensity(SkyLightIntensity);
+			Sky->RecaptureSky();
+		}
+	}
+	for (TActorIterator<AExponentialHeightFog> It(GetWorld()); It; ++It)
+	{
+		if (UExponentialHeightFogComponent* Fog = It->GetComponent())
+		{
+			Fog->SetFogInscatteringColor(SunsetFogInscatter);
+			Fog->SetDirectionalInscatteringColor(SunsetSunInscatter);
+		}
+	}
+	UE_LOG(LogSixInches, Display, TEXT("[SixInches] Sunset: elevation %.1f azimuth %.1f sun %.0f lux %.0f K sky %.2f"),
+		SunElevation, SunAzimuth, SunLux, SunTemperature, SkyLightIntensity);
+}
+
 void ASIGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	// Haze (reviewer 2026-11-18: "white haze from 1:08"): toward the sun and in banks the fog's sun in-scattering washed
+	// the frame white. Thinner fog, much less sun glow; distance still fades to sky colour.
+	for (TActorIterator<AExponentialHeightFog> It(GetWorld()); It; ++It)
+	{
+		if (UExponentialHeightFogComponent* Fog = It->GetComponent())
+		{
+			Fog->SetFogDensity(FogDensity);
+			Fog->SetDirectionalInscatteringColor(FLinearColor(22.0f, 20.0f, 17.0f));
+			Fog->SetFogInscatteringColor(FLinearColor(48.0f, 57.0f, 72.0f));  // was 70/82/100: the horizon band glowed white
+			// Volumetric fog scattered the sun over the first 600 m: a bright band along the horizon in steep banks.
+			Fog->SetVolumetricFog(false);
+		}
+	}
+	// The bright horizon read as a white stripe in steep banks: half the sky's distance haze.
+	for (TActorIterator<ASkyAtmosphere> It(GetWorld()); It; ++It)
+	{
+		if (USkyAtmosphereComponent* Sky = It->GetComponent())
+		{
+			Sky->SetMieScatteringScale(Sky->MieScatteringScale * 0.5f);
+			Sky->SetAerialPespectiveViewDistanceScale(0.6f);
+		}
+	}
+	ApplySunset();
 	// One step limit for the whole world: the flight code caps its step at 0.05 s, so on a slow frame the bombs and
 	// the clock must not run ahead of the planes (a 1 fps hitch let the wave escape: 2026-11-16).
 	if (AWorldSettings* WS = GetWorldSettings())
@@ -331,7 +400,7 @@ void ASIGameMode::HandleState(ESIMatchState NewState, ESIMatchState OldState)
 				const FRotator PY(0.0f, Pawn->GetActorRotation().Yaw, 0.0f);
 				SpawnWingman(S, Pawn->GetActorLocation() + PY.RotateVector(S.EntryOffset * SI_CM), PY, Pawn->GetVelocity().Size() / SI_CM + WingmanJoinOvertake);
 				Match->Prompt(TEXT("squadron"), FText::Format(LOCTEXT("PromptJoin", "{0} joining. The squadron takes the far lanes"), FText::FromName(S.Callsign)));
-			}), FMath::Max(S.JoinDelay, 0.1f), false);
+			}), FMath::Max(S.JoinDelay * SquadronJoinDelayScale, 0.1f), false);
 		}
 		if (Air) { Air->bHostilitiesActive = true; }
 		USIAudioLibrary::PlaySynth2D(this, USIAudioLibrary::Go());
@@ -471,6 +540,7 @@ ASIWingman* ASIGameMode::SpawnWingman(const FSIWingmanSpec& Spec, const FVector&
 	if (W)
 	{
 		W->Configure(Spec, SpeedMS);
+		if (Spec.Role == ESIWingmanRole::Hunter) { W->HoldSeconds *= FMath::Max(SquadronHoldScale, 0.1f); }
 		W->OnTipped.AddDynamic(this, &ASIGameMode::HandleWingmanTipped);
 	}
 	return W;
@@ -596,12 +666,17 @@ void ASIGameMode::HandleMatchEnded(bool bVictory, ESIDefeatReason Reason, const 
 	USIAudioLibrary::PlaySynth2D(this, bVictory ? USIAudioLibrary::Fanfare() : USIAudioLibrary::Defeat());
 	EventShot(bVictory ? TEXT("Victory") : TEXT("Defeat"));
 	WriteTelemetry(bVictory);
-	// Ending camera shot on the plane (or where it went down).
-	if (UFactoryFlowSubsystem* Flow = UFactoryFlowSubsystem::Get(this))
+	// Hold the play view a moment so the final count and the last crash read (reviewer 2026-11-18: "at the end the hud
+	// says 10/12 but the report says 11/12"), then the ending camera and the freeze.
+	bEndVictory = bVictory;
+	GetWorldTimerManager().SetTimer(EndHoldTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
-		Flow->PlayEnding(bVictory, WiredPawn.Get());
-	}
-	FreezeWorldForEnding();
+		if (UFactoryFlowSubsystem* Flow = UFactoryFlowSubsystem::Get(this))
+		{
+			Flow->PlayEnding(bEndVictory, WiredPawn.Get());
+		}
+		FreezeWorldForEnding();
+	}), FMath::Max(EndHoldSeconds, 0.01f), false);
 	if (bAutoplayActive)
 	{
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())

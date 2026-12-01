@@ -96,7 +96,7 @@ UTextBlock* USIHUDWidget::Txt(const FText& Text, int32 Size, const FLinearColor&
 	UTextBlock* Block = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	Block->SetText(Text);
 	FSlateFontInfo Font = Block->GetFont();
-	const FName Face = Weight == ESIWeight::Light ? FName(TEXT("Light")) : FName(TEXT("Medium"));
+	const FName Face = Weight == ESIWeight::Light ? FName(TEXT("Light")) : (Weight == ESIWeight::Display ? FName(TEXT("Display")) : FName(TEXT("Medium")));
 	if (FontAsset)
 	{
 		Font = FSlateFontInfo(FontAsset, Size, Face);
@@ -108,6 +108,8 @@ UTextBlock* USIHUDWidget::Txt(const FText& Text, int32 Size, const FLinearColor&
 	Font.Size = Size;
 	Font.LetterSpacing = Tracking;
 	Font.OutlineSettings.OutlineSize = 0;
+	// Body lines lean forward; display numbers lean a little less (pilot stencil feel).
+	Font.SkewAmount = Weight == ESIWeight::Light ? Style->BodySkew : (Weight == ESIWeight::Display ? Style->BodySkew * 0.6f : 0.0f);
 	Block->SetFont(Font);
 	Block->SetColorAndOpacity(FSlateColor(Colour));
 	Block->SetShadowOffset(Style->ShadowOffset);
@@ -176,31 +178,70 @@ UImage* USIHUDWidget::Rule(float Width)
 	return Blk(Style->PlateTick, FVector2D(Width, Style->RuleThickness));
 }
 
-UWidget* USIHUDWidget::MakePlate(UWidget* Content, FPlate& Out, bool bTicks, bool bLeftEdge, float MinWidth)
+UWidget* USIHUDWidget::Stripes()
 {
+	UHorizontalBox* Band = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	const int32 N = FMath::Clamp(Style->StripeCount, 1, 9);
+	for (int32 i = 0; i < N; ++i)
+	{
+		// Invasion stripes run light-dark-light: odd counts start and end light.
+		UImage* Bar = Blk(i % 2 == 0 ? Style->StripeLight : Style->StripeDark, FVector2D(Style->StripeWidth, 2.0f));
+		if (UHorizontalBoxSlot* S = Band->AddChildToHorizontalBox(Bar)) { S->SetVerticalAlignment(VAlign_Fill); }
+	}
+	return Band;
+}
+
+UWidget* USIHUDWidget::MakePlate(UWidget* Content, FPlate& Out, bool bTicks, bool bLeftEdge, float MinWidth, int32 StripeSide)
+{
+	// Two layers: a slanted frame (backing, accent edge, stripes, ticks) under the upright content, so the plate leans
+	// like a speed line while the text stays easy to read.
 	UOverlay* O = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+	UOverlay* Frame = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 	Out.Back = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 	Out.Back->SetBrush(Style->bPlates ? PlateBrush(Style->PlateFill, Style->PlateLine, Style->PlateLineWidth, Style->PlateRadius)
 		: PlateBrush(FLinearColor::Transparent, FLinearColor::Transparent, 0.0f, 0.0f));
+	if (UOverlaySlot* S = Frame->AddChildToOverlay(Out.Back)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
+
+	const bool bStripes = Style->bPlates && Style->bStripes && StripeSide != 0;
+	const float StripeBand = bStripes ? Style->StripeWidth * FMath::Clamp(Style->StripeCount, 1, 9) + 8.0f : 0.0f;
 	FMargin PlatePad = Style->PlatePadding;
 	if (bLeftEdge) { PlatePad.Left += Style->EdgeAccentWidth; }
-	Out.Back->SetPadding(PlatePad);
+	if (StripeSide < 0) { PlatePad.Left += StripeBand; }
+	if (StripeSide > 0) { PlatePad.Right += StripeBand; }
+	// The slanted frame's corners move in by up to tan(shear) x half the plate height: keep text clear of them.
+	if (Style->bPlates)
+	{
+		const float Lean = FMath::Abs(FMath::Tan(FMath::DegreesToRadians(Style->PlateShear))) * Style->ShearClearHeight;
+		PlatePad.Left += Lean;
+		PlatePad.Right += Lean;
+	}
+	UBorder* Inner = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	Inner->SetBrush(PlateBrush(FLinearColor::Transparent, FLinearColor::Transparent, 0.0f, 0.0f));
+	Inner->SetPadding(PlatePad);
 	if (MinWidth > 0.0f)
 	{
 		USizeBox* Min = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 		Min->SetMinDesiredWidth(MinWidth);
 		Min->SetContent(Content);
-		Out.Back->SetContent(Min);
+		Inner->SetContent(Min);
 	}
 	else
 	{
-		Out.Back->SetContent(Content);
+		Inner->SetContent(Content);
 	}
-	if (UOverlaySlot* S = O->AddChildToOverlay(Out.Back)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	if (bLeftEdge)
 	{
 		Out.Edge = Blk(Style->Accent, FVector2D(Style->EdgeAccentWidth, 2.0f));
-		if (UOverlaySlot* S = O->AddChildToOverlay(Out.Edge)) { S->SetHorizontalAlignment(HAlign_Left); S->SetVerticalAlignment(VAlign_Fill); }
+		if (UOverlaySlot* S = Frame->AddChildToOverlay(Out.Edge)) { S->SetHorizontalAlignment(HAlign_Left); S->SetVerticalAlignment(VAlign_Fill); }
+	}
+	if (bStripes)
+	{
+		if (UOverlaySlot* S = Frame->AddChildToOverlay(Stripes()))
+		{
+			S->SetHorizontalAlignment(StripeSide < 0 ? HAlign_Left : HAlign_Right);
+			S->SetVerticalAlignment(VAlign_Fill);
+			S->SetPadding(FMargin(StripeSide < 0 ? 4.0f : 0.0f, 3.0f, StripeSide > 0 ? 4.0f : 0.0f, 3.0f));
+		}
 	}
 	if (bTicks && Style->bPlates)
 	{
@@ -212,11 +253,17 @@ UWidget* USIHUDWidget::MakePlate(UWidget* Content, FPlate& Out, bool bTicks, boo
 			UImage* Down = Blk(Style->PlateTick, FVector2D(Style->TickThickness, Style->TickLength));
 			for (UImage* T : { Across, Down })
 			{
-				if (UOverlaySlot* S = O->AddChildToOverlay(T)) { S->SetHorizontalAlignment(H[c]); S->SetVerticalAlignment(V[c]); }
+				if (UOverlaySlot* S = Frame->AddChildToOverlay(T)) { S->SetHorizontalAlignment(H[c]); S->SetVerticalAlignment(V[c]); }
 				Out.Ticks.Add(T);
 			}
 		}
 	}
+	if (Style->bPlates && !FMath::IsNearlyZero(Style->PlateShear))
+	{
+		Frame->SetRenderShear(FVector2D(Style->PlateShear, 0.0f));
+	}
+	if (UOverlaySlot* S = O->AddChildToOverlay(Frame)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
+	if (UOverlaySlot* S = O->AddChildToOverlay(Inner)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
 	O->SetVisibility(ESlateVisibility::HitTestInvisible);
 	return O;
 }
@@ -331,7 +378,7 @@ void USIHUDWidget::BuildTree()
 	}
 	if (Style->Font.IsNull())
 	{
-		Style->Font = TSoftObjectPtr<UFont>(FSoftObjectPath(TEXT("/Game/SixInches/UI/F_BarlowCondensed.F_BarlowCondensed")));
+		Style->Font = TSoftObjectPtr<UFont>(FSoftObjectPath(TEXT("/Game/SixInches/UI/F_SIPilot.F_SIPilot")));
 	}
 	FontAsset = Style->Font.LoadSynchronous();
 
@@ -377,8 +424,8 @@ void USIHUDWidget::BuildTopLeft()
 	Board->AddChildToVerticalBox(ObjectiveLabel);
 	if (UVerticalBoxSlot* S = Pad(Board->AddChildToVerticalBox(Rule(2.0f)), FMargin(0.0f, 6.0f, 0.0f, 2.0f))) { S->SetHorizontalAlignment(HAlign_Fill); }
 	UHorizontalBox* Nums = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	StoppedBig = Txt(FText::FromString(TEXT("0")), Style->PlateNumberSize, Style->Text, ESIWeight::Light);
-	StoppedTotal = Txt(FText::FromString(TEXT("/ 8")), Style->SmallSize, Style->DimText, ESIWeight::Light);
+	StoppedBig = Txt(FText::FromString(TEXT("0")), Style->PlateNumberSize, Style->Text, ESIWeight::Display);
+	StoppedTotal = Txt(FText::FromString(TEXT("/ 8")), Style->SmallSize, Style->DimText, ESIWeight::Display);
 	Nums->AddChildToHorizontalBox(StoppedBig);
 	if (UHorizontalBoxSlot* S = Pad(Nums->AddChildToHorizontalBox(StoppedTotal), FMargin(10.0f, 0.0f, 0.0f, 12.0f))) { S->SetVerticalAlignment(VAlign_Bottom); }
 	UTextBlock* StoppedWord = Txt(LOCTEXT("StoppedWord", "STOPPED"), Style->SmallSize, Style->DimText, ESIWeight::Medium, Style->PlateLabelTracking);
@@ -400,6 +447,9 @@ void USIHUDWidget::BuildTopLeft()
 		PipShown.Add(EPip::Empty);
 	}
 	Board->AddChildToVerticalBox(Pips);
+	SplitText = Txt(FText::GetEmpty(), Style->SmallSize, Style->DimText, ESIWeight::Medium, Style->PlateLabelTracking);
+	SplitText->SetVisibility(Style->bShowSquadronSplit ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	Pad(Board->AddChildToVerticalBox(SplitText), FMargin(0.0f, 6.0f, 0.0f, 0.0f));
 
 	// What to do right now (changes with the situation): the line a new player reads first, on a slim plate with an amber edge.
 	StepText = Txt(FText::GetEmpty(), Style->PromptSize, Style->Text, ESIWeight::Medium, 10);
@@ -407,7 +457,7 @@ void USIHUDWidget::BuildTopLeft()
 	StepPlateWidget->SetVisibility(ESlateVisibility::Collapsed);
 
 	UVerticalBox* Col = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	if (UVerticalBoxSlot* S = Col->AddChildToVerticalBox(MakePlate(Board, StoppedPlate, true, false, Style->PlateMinWidth))) { S->SetHorizontalAlignment(HAlign_Left); }
+	if (UVerticalBoxSlot* S = Col->AddChildToVerticalBox(MakePlate(Board, StoppedPlate, true, false, Style->PlateMinWidth, -1))) { S->SetHorizontalAlignment(HAlign_Left); }
 	if (UVerticalBoxSlot* S = Pad(Col->AddChildToVerticalBox(StepPlateWidget), FMargin(0.0f, Style->PlateGap, 0.0f, 0.0f))) { S->SetHorizontalAlignment(HAlign_Left); }
 	Place(Col, FAnchors(0.0f, 0.0f), FVector2D(0.0f, 0.0f), FVector2D(Style->EdgeMargin, Style->EdgeMargin));
 }
@@ -418,7 +468,7 @@ void USIHUDWidget::BuildTopRight()
 	UHorizontalBox* Clk = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	TimerLabel = Txt(LOCTEXT("TimeLabel", "TIME"), Style->SmallSize, Style->Accent, ESIWeight::Medium, Style->PlateLabelTracking);
 	if (UHorizontalBoxSlot* S = Pad(Clk->AddChildToHorizontalBox(TimerLabel), FMargin(0.0f, 0.0f, 16.0f, 0.0f))) { S->SetVerticalAlignment(VAlign_Center); }
-	TimerText = Txt(FText::FromString(TEXT("1:30")), Style->ValueSize + 4, Style->Text, ESIWeight::Light);
+	TimerText = Txt(FText::FromString(TEXT("1:30")), Style->ValueSize + 4, Style->Text, ESIWeight::Display);
 	TimerText->SetRenderTransformPivot(FVector2D(1.0f, 0.5f));
 	if (UHorizontalBoxSlot* S = Clk->AddChildToHorizontalBox(TimerText)) { S->SetVerticalAlignment(VAlign_Center); }
 
@@ -437,7 +487,7 @@ void USIHUDWidget::BuildTopRight()
 	if (UVerticalBoxSlot* S = RowRight->AddChildToVerticalBox(Row)) { S->SetHorizontalAlignment(HAlign_Right); }
 
 	UVerticalBox* Col = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	if (UVerticalBoxSlot* S = Col->AddChildToVerticalBox(MakePlate(Clk, TimerPlate, true, false, 0.0f))) { S->SetHorizontalAlignment(HAlign_Right); }
+	if (UVerticalBoxSlot* S = Col->AddChildToVerticalBox(MakePlate(Clk, TimerPlate, true, false, 0.0f, 1))) { S->SetHorizontalAlignment(HAlign_Right); }
 	if (UVerticalBoxSlot* S = Pad(Col->AddChildToVerticalBox(MakePlate(RowRight, HomesPlate, false, false, 0.0f)), FMargin(0.0f, Style->PlateGap, 0.0f, 0.0f))) { S->SetHorizontalAlignment(HAlign_Right); }
 	Place(Col, FAnchors(1.0f, 0.0f), FVector2D(1.0f, 0.0f), FVector2D(-Style->EdgeMargin, Style->EdgeMargin));
 }
@@ -462,7 +512,7 @@ void USIHUDWidget::BuildBottomRight()
 		UVerticalBox* Cell = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 		if (UVerticalBoxSlot* S = Cell->AddChildToVerticalBox(Txt(Label, Style->SmallSize, Style->Accent, ESIWeight::Medium, Style->PlateLabelTracking))) { S->SetHorizontalAlignment(HAlign_Right); }
 		UHorizontalBox* R = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		Value = Txt(FText::FromString(TEXT("0")), Style->ValueSize, Style->Text, ESIWeight::Light);
+		Value = Txt(FText::FromString(TEXT("0")), Style->ValueSize, Style->Text, ESIWeight::Display);
 		R->AddChildToHorizontalBox(Value);
 		if (UHorizontalBoxSlot* S = Pad(R->AddChildToHorizontalBox(Txt(Unit, Style->SmallSize, Style->DimText, ESIWeight::Medium, Style->PlateLabelTracking)), FMargin(8.0f, 0.0f, 0.0f, 6.0f))) { S->SetVerticalAlignment(VAlign_Bottom); }
 		if (UVerticalBoxSlot* S = Pad(Cell->AddChildToVerticalBox(R), FMargin(0.0f, -2.0f, 0.0f, 0.0f))) { S->SetHorizontalAlignment(HAlign_Right); }
@@ -488,49 +538,38 @@ void USIHUDWidget::BuildBottomRight()
 	};
 	Gauge(HullBar, LOCTEXT("HullLabel", "HULL"), true);
 	Gauge(BoostBar, LOCTEXT("BoostLabel", "BOOST"), false);
-	if (UVerticalBoxSlot* S = Col->AddChildToVerticalBox(MakePlate(Panel, InstrumentPlate, true, false, 0.0f))) { S->SetHorizontalAlignment(HAlign_Right); }
+	if (UVerticalBoxSlot* S = Col->AddChildToVerticalBox(MakePlate(Panel, InstrumentPlate, true, false, 0.0f, 1))) { S->SetHorizontalAlignment(HAlign_Right); }
 	Place(Col, FAnchors(1.0f, 1.0f), FVector2D(1.0f, 1.0f), FVector2D(-Style->EdgeMargin, -Style->EdgeMargin));
 }
 
 void USIHUDWidget::BuildLegend()
 {
-	// One strip of key caps along the bottom centre (user 2026-11-17: "place controls at bottom"), same look as the start screen.
+	// The older in-play list (user 2026-11-17: "use the older controls style", in play only): a plate bottom-left,
+	// key column then the action; rows relabel in the slot.
 	struct FDef { FName Id; FText Key; FText Free; FText Slot; };
 	const TArray<FDef> Defs = {
-		{ TEXT("Pitch"), LOCTEXT("KeyWS", "W  S"), LOCTEXT("LegDive", "DIVE / CLIMB"), LOCTEXT("LegEase", "EASE DOWN / UP") },
-		{ TEXT("Bank"), LOCTEXT("KeyAD", "A  D"), LOCTEXT("LegBank", "BANK"), LOCTEXT("LegSlide", "SLIDE IN / OUT") },
-		{ TEXT("Trim"), LOCTEXT("KeyQE", "Q  E"), LOCTEXT("LegTrim", "TRIM"), LOCTEXT("LegTrimSlot", "LEVEL THE WAKE") },
-		{ TEXT("Boost"), LOCTEXT("KeyShift", "SHIFT"), LOCTEXT("LegBoost", "BOOST"), LOCTEXT("LegBoostSlot", "BOOST") },
-		{ TEXT("Brake"), LOCTEXT("KeySpace", "SPACE"), LOCTEXT("LegBrake", "AIRBRAKE"), LOCTEXT("LegBreak", "BREAK OFF") },
+		{ TEXT("Pitch"), LOCTEXT("KeyWS", "W  S"), LOCTEXT("LegDive", "Dive  ·  Climb"), LOCTEXT("LegEase", "Ease down  ·  up") },
+		{ TEXT("Bank"), LOCTEXT("KeyAD", "A  D"), LOCTEXT("LegBank", "Bank"), LOCTEXT("LegSlide", "Slide in  ·  out") },
+		{ TEXT("Trim"), LOCTEXT("KeyQE", "Q  E"), LOCTEXT("LegTrim", "Trim"), LOCTEXT("LegTrimSlot", "Level the wake") },
+		{ TEXT("Boost"), LOCTEXT("KeyShift", "SHIFT"), LOCTEXT("LegBoost", "Boost"), LOCTEXT("LegBoostSlot", "Boost") },
+		{ TEXT("Brake"), LOCTEXT("KeySpace", "SPACE"), LOCTEXT("LegBrake", "Airbrake"), LOCTEXT("LegBreak", "Break off") },
 	};
-	const int32 Size = Style->LabelSize - 4;
 	LegendBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	// Fill-only frames throughout so the whole strip fades with LegendBox (rounded-box outlines ignore render opacity).
-	UBorder* Band = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	Band->SetBrush(PlateBrush(FLinearColor(0.01f, 0.012f, 0.008f, 0.55f), FLinearColor::Transparent, 0.0f, 2.0f));
-	Band->SetPadding(FMargin(20.0f, 7.0f, 22.0f, 8.0f));
-	UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	Band->SetContent(Line);
-	LegendBox->AddChildToVerticalBox(Band);
-	if (UVerticalBoxSlot* S = LegendBox->AddChildToVerticalBox(Hair(WithAlpha(Style->Accent, 0.6f)))) { S->SetHorizontalAlignment(HAlign_Fill); }
-	for (int32 i = 0; i < Defs.Num(); ++i)
+	for (const FDef& D : Defs)
 	{
-		const FDef& D = Defs[i];
-		UBorder* Cap = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-		Cap->SetBrush(PlateBrush(WithAlpha(Style->Text, 0.55f), FLinearColor::Transparent, 0.0f, 3.0f));
-		Cap->SetPadding(FMargin(1.5f));
-		UBorder* CapIn = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-		CapIn->SetBrush(PlateBrush(FLinearColor(0.02f, 0.025f, 0.02f, 0.9f), FLinearColor::Transparent, 0.0f, 2.0f));
-		CapIn->SetPadding(FMargin(8.0f, 0.0f, 8.0f, 1.0f));
-		UTextBlock* Key = Txt(D.Key, Size, Style->Text, ESIWeight::Medium, 80);
-		CapIn->SetContent(Key);
-		Cap->SetContent(CapIn);
-		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(Cap)) { S->SetVerticalAlignment(VAlign_Center); S->SetPadding(FMargin(i == 0 ? 0.0f : 26.0f, 0.0f, 9.0f, 0.0f)); }
-		UTextBlock* Label = Txt(D.Free, Size, Style->DimText, ESIWeight::Medium, 140);
+		UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		UTextBlock* Key = Txt(D.Key, Style->LabelSize, Style->Text, ESIWeight::Medium, 200);
+		UTextBlock* Label = Txt(D.Free, Style->BodySize, Style->DimText, ESIWeight::Medium);
+		USizeBox* KeyCol = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		KeyCol->SetWidthOverride(Style->LegendKeyWidth);
+		KeyCol->SetContent(Key);
+		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(KeyCol)) { S->SetVerticalAlignment(VAlign_Center); }
 		if (UHorizontalBoxSlot* S = Line->AddChildToHorizontalBox(Label)) { S->SetVerticalAlignment(VAlign_Center); }
+		Pad(LegendBox->AddChildToVerticalBox(Line), FMargin(0.0f, 1.0f));
 		Legend.Add({ D.Id, Key, Label, D.Free, D.Slot, 0.0f });
 	}
-	Place(LegendBox, FAnchors(0.5f, 1.0f), FVector2D(0.5f, 1.0f), FVector2D(0.0f, -Style->EdgeMargin * 0.5f));
+	// On a plate like the other three corners (symmetric with the instrument plate).
+	Place(MakePlate(LegendBox, LegendPlate, true, false, 0.0f, -1), FAnchors(0.0f, 1.0f), FVector2D(0.0f, 1.0f), FVector2D(Style->EdgeMargin, -Style->EdgeMargin));
 }
 void USIHUDWidget::BuildBanner()
 {
@@ -614,10 +653,23 @@ void USIHUDWidget::BuildWorldTags()
 		WingTags.Add(Tag);
 	}
 
+	for (int32 i = 0; i < 6; ++i)
+	{
+		FBombTag Tag;
+		Tag.Root = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		Tag.Text = Txt(LOCTEXT("CableTag", "CABLE"), Style->SmallSize, Style->Danger, ESIWeight::Medium, Style->PlateLabelTracking);
+		if (UVerticalBoxSlot* S = Tag.Root->AddChildToVerticalBox(Tag.Text)) { S->SetHorizontalAlignment(HAlign_Center); }
+		UImage* Bar = Blk(Style->Danger, FVector2D(2.0f, 26.0f));
+		if (UVerticalBoxSlot* S = Pad(Tag.Root->AddChildToVerticalBox(Bar), FMargin(0.0f, 4.0f, 0.0f, 0.0f))) { S->SetHorizontalAlignment(HAlign_Center); }
+		Tag.Root->SetVisibility(ESlateVisibility::Collapsed);
+		if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Tag.Root)) { S->SetAlignment(FVector2D(0.5f, 1.0f)); S->SetAutoSize(true); }
+		CableTags.Add(Tag);
+	}
+
 	// Slot readout: [ gap IN ] between bracket marks, a band meter (needle against the hold band), the hold line.
 	SlotTag = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	UHorizontalBox* GapRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	GapText = Txt(FText::FromString(TEXT("6")), Style->HeadlineSize, Style->Text, ESIWeight::Light);
+	GapText = Txt(FText::FromString(TEXT("6")), Style->HeadlineSize, Style->Text, ESIWeight::Display);
 	GapUnit = Txt(LOCTEXT("In", "IN"), Style->SmallSize, Style->DimText, ESIWeight::Medium, Style->PlateLabelTracking);
 	if (UHorizontalBoxSlot* S = Pad(GapRow->AddChildToHorizontalBox(MakeBracket(true)), FMargin(0.0f, 0.0f, 14.0f, 0.0f))) { S->SetVerticalAlignment(VAlign_Center); }
 	// Room for two digits, right-aligned: "24" ran into the unit when it grew from one digit.
@@ -691,6 +743,13 @@ void USIHUDWidget::BuildWorldTags()
 	if (GroundPlate.Back) { GroundPlate.Back->SetPadding(FMargin(14.0f, 4.0f, 14.0f, 6.0f)); }
 	GroundTag->SetVisibility(ESlateVisibility::Collapsed);
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(GroundTag)) { S->SetAlignment(FVector2D(0.5f, 1.0f)); S->SetAutoSize(true); }
+
+	// The same verdict as the top row of the slot readout (review 2026-11-20: a separately placed plate overlapped the gap).
+	SlotVerdictText = Txt(FText::GetEmpty(), Style->SmallSize, Style->Text, ESIWeight::Medium, Style->PlateLabelTracking);
+	SlotVerdict = MakePlate(SlotVerdictText, SlotVerdictPlate, false, false, 0.0f);
+	SlotVerdict->SetVisibility(ESlateVisibility::Collapsed);
+	SlotTag->InsertChildAt(0, SlotVerdict);
+	if (UVerticalBoxSlot* S = Cast<UVerticalBoxSlot>(SlotVerdict->Slot)) { S->SetHorizontalAlignment(HAlign_Center); S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f)); }
 }
 
 UImage* USIHUDWidget::Circle(float Size, const FLinearColor& Colour)
@@ -733,11 +792,19 @@ UWidget* USIHUDWidget::Card(UWidget* Content, const FMargin& CardPad)
 	Line->SetBrush(PlateBrush(WithAlpha(Style->Text, 0.22f), FLinearColor::Transparent, 0.0f, 3.0f));
 	Line->SetPadding(FMargin(1.0f));
 	UBorder* Fill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	Fill->SetBrush(PlateBrush(FLinearColor(0.022f, 0.026f, 0.02f, 0.88f), FLinearColor::Transparent, 0.0f, 2.0f));
-	Fill->SetPadding(CardPad);
+	Fill->SetBrush(PlateBrush(WithAlpha(Style->PlateFill, 0.9f), FLinearColor::Transparent, 0.0f, 2.0f));
+	FMargin Padded = CardPad;
+	const bool bStripes = Style->bStripes;
+	if (bStripes) { Padded.Left += Style->StripeWidth * FMath::Clamp(Style->StripeCount, 1, 9) + 10.0f; }
+	Fill->SetPadding(Padded);
 	Fill->SetContent(Content);
 	Line->SetContent(Fill);
 	O->AddChildToOverlay(Line);
+	if (bStripes)
+	{
+		// Invasion stripes down the card's left edge, the squadron's markings on the report.
+		if (UOverlaySlot* S = O->AddChildToOverlay(Stripes())) { S->SetHorizontalAlignment(HAlign_Left); S->SetVerticalAlignment(VAlign_Fill); S->SetPadding(FMargin(12.0f, 14.0f, 0.0f, 14.0f)); }
+	}
 	const EHorizontalAlignment H[] = { HAlign_Left, HAlign_Right, HAlign_Left, HAlign_Right };
 	const EVerticalAlignment V[] = { VAlign_Top, VAlign_Top, VAlign_Bottom, VAlign_Bottom };
 	for (int32 c = 0; c < 4; ++c)
@@ -760,7 +827,7 @@ void USIHUDWidget::BuildEndScreen()
 
 	// --- Story moment, bottom-left: the headline in the world's voice, an amber rule, the story line.
 	UVerticalBox* Story = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	EndTitle = Txt(FText::GetEmpty(), FMath::RoundToInt(Style->HeadlineSize * 1.6f), Style->Text, ESIWeight::Light, 260);
+	EndTitle = Txt(FText::GetEmpty(), FMath::RoundToInt(Style->HeadlineSize * 1.6f), Style->Text, ESIWeight::Display, 120);
 	EndReason = Txt(FText::GetEmpty(), Style->BodySize + 3, Style->Accent, ESIWeight::Medium, 60);
 	Story->AddChildToVerticalBox(EndTitle);
 	Pad(Story->AddChildToVerticalBox(Blk(Style->Accent, FVector2D(150.0f, 2.0f))), FMargin(6.0f, 4.0f, 0.0f, 12.0f));
@@ -772,7 +839,7 @@ void USIHUDWidget::BuildEndScreen()
 	// --- Combat report card, right.
 	UVerticalBox* Body = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	UHorizontalBox* Head = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	if (UHorizontalBoxSlot* S = Head->AddChildToHorizontalBox(Txt(LOCTEXT("EndHead", "COMBAT REPORT"), Style->PlateNumberSize, Style->Text, ESIWeight::Light, 320)))
+	if (UHorizontalBoxSlot* S = Head->AddChildToHorizontalBox(Txt(LOCTEXT("EndHead", "COMBAT REPORT"), Style->PlateNumberSize, Style->Text, ESIWeight::Display, 200)))
 	{
 		S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		S->SetVerticalAlignment(VAlign_Bottom);
@@ -796,7 +863,7 @@ void USIHUDWidget::BuildEndScreen()
 			EndBestTag = Txt(LOCTEXT("NewBest", "NEW BEST"), Style->SmallSize, Style->Accent, ESIWeight::Medium, 200);
 			if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(EndBestTag)) { S->SetVerticalAlignment(VAlign_Center); S->SetPadding(FMargin(16.0f, 0.0f, 14.0f, 0.0f)); }
 		}
-		UTextBlock* V = Txt(FText::FromString(TEXT("0")), Style->PlateNumberSize, Style->Text, ESIWeight::Medium, 40);
+		UTextBlock* V = Txt(FText::FromString(TEXT("0")), Style->PlateNumberSize, Style->Text, ESIWeight::Display, 40);
 		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(V)) { S->SetVerticalAlignment(VAlign_Center); }
 		EndStatValues.Add(V);
 		Pad(Stats->AddChildToVerticalBox(Row), FMargin(0.0f, 3.0f));
@@ -871,6 +938,7 @@ void USIHUDWidget::BuildEndScreen()
 		if (bPrimary) { EndAgainText = L; }
 		if (UHorizontalBoxSlot* S = In->AddChildToHorizontalBox(L)) { S->SetVerticalAlignment(VAlign_Center); }
 		Plate->SetContent(In);
+		Plate->SetRenderShear(FVector2D(Style->PlateShear, 0.0f));
 		if (UHorizontalBoxSlot* S = Buttons->AddChildToHorizontalBox(Plate)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetPadding(FMargin(b == 0 ? 0.0f : 14.0f, 0.0f, 0.0f, 0.0f)); }
 	}
 	Pad(Body->AddChildToVerticalBox(Buttons), FMargin(0.0f, 26.0f, 0.0f, 0.0f));
@@ -1002,9 +1070,14 @@ void USIHUDWidget::HandleResolved(const FSIBombResult& Result)
 		}
 		Outcomes.Add(Who);
 		StoppedPop = 1.0f;
+		if (Who == EPip::Stopped)
+		{
+			AddImpactStamp(Result.Location, FText::Format(LOCTEXT("StampSafe", "{0}  ·  SAFE"), SIZones::Label(Result.Ground.Kind)), Style->Accent);
+		}
 		return;
 	}
 	Outcomes.Add(EPip::Homes);
+	AddImpactStamp(Result.Location, FText::Format(LOCTEXT("StampHit", "{0}  ·  HIT"), SIZones::Label(Result.Ground.Kind)), Style->Danger);
 	if (Result.bTipped)
 	{
 		// Drop the matching player tip so it is not credited to a later field landing.
@@ -1052,11 +1125,25 @@ void USIHUDWidget::HandleContact(FVector Where)
 	VignetteAlpha = FMath::Max(VignetteAlpha, 0.6f);
 }
 
+void USIHUDWidget::AddImpactStamp(const FVector& Where, const FText& Text, const FLinearColor& Colour)
+{
+	FPopup P;
+	P.Text = Txt(Text, Style->PromptSize, Colour, ESIWeight::Medium, Style->PlateLabelTracking);
+	P.Text->SetShadowOffset(FVector2D(0.0f, 2.0f));
+	P.Text->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
+	P.Text->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(P.Text)) { S->SetAlignment(FVector2D(0.5f, 1.0f)); S->SetAutoSize(true); }
+	P.World = Where + FVector(0.0f, 0.0f, 2500.0f);  // over the smoke
+	P.Life = FMath::Max(Style->ImpactStampSeconds, 0.5f);
+	P.Rise = 20.0f;
+	Popups.Add(P);
+}
+
 void USIHUDWidget::HandleTipped(AActor* Bomb, FSIGroundClass Predicted)
 {
 	if (Bomb) { PlayerTipped.AddUnique(Bomb); }
 	FPopup P;
-	P.Text = Txt(FText::FromString(TEXT("+1")), Style->HeadlineSize, Predicted.bHit ? Style->Danger : Style->Accent, ESIWeight::Light);
+	P.Text = Txt(FText::FromString(TEXT("+1")), Style->HeadlineSize, Predicted.bHit ? Style->Danger : Style->Accent, ESIWeight::Display);
 	P.Text->SetVisibility(ESlateVisibility::HitTestInvisible);
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(P.Text)) { S->SetAlignment(FVector2D(0.5f, 1.0f)); S->SetAutoSize(true); }
 	P.World = Bomb ? Bomb->GetActorLocation() : FVector::ZeroVector;
@@ -1123,6 +1210,12 @@ void USIHUDWidget::UpdateReadouts(float Dt)
 	StoppedBig->SetText(FText::AsNumber(S.Stopped));
 	StoppedTotal->SetText(FText::FromString(FString::Printf(TEXT("/ %d"), S.Total)));
 	StoppedBig->SetRenderScale(FVector2D(1.0f + 0.12f * StoppedPop));
+	if (SplitText && Style->bShowSquadronSplit)
+	{
+		int32 Yours = 0, Squad = 0;
+		for (const EPip O : Outcomes) { Yours += O == EPip::Stopped ? 1 : 0; Squad += O == EPip::Squadron ? 1 : 0; }
+		SplitText->SetText(FText::Format(LOCTEXT("Split", "YOURS {0}   ·   SQUADRON {1}"), Yours, Squad));
+	}
 
 	// Wave pips: resolved bombs in the order they came down, then the ones still to come.
 	for (int32 i = 0; i < WavePips.Num(); ++i)
@@ -1200,13 +1293,16 @@ void USIHUDWidget::UpdateReadouts(float Dt)
 		const USIAirspaceSubsystem* Air = GetWorld()->GetSubsystem<USIAirspaceSubsystem>();
 		bool bAnyCruising = false;
 		bool bAnyAhead = false;
+		bool bAnyBelow = false;
 		for (AActor* B : Air ? Air->GetBombs() : TArray<AActor*>())
 		{
 			const USITippableComponent* T = B ? B->FindComponentByClass<USITippableComponent>() : nullptr;
 			const AActor* Claimer = Air ? Air->GetClaimer(B) : nullptr;
 			const bool bMine = T && T->GetState() == ESIAutopilotState::Cruise && (Claimer ? Claimer == Pawn : !(Air && Air->IsLaneCovered(B->GetActorLocation().Y)));
 			bAnyCruising |= bMine;
-			bAnyAhead |= bMine && Pawn && FVector::DotProduct(B->GetActorLocation() - Pawn->GetActorLocation(), Pawn->GetActorForwardVector()) > 0.0f;
+			const bool bAhead = bMine && Pawn && FVector::DotProduct(B->GetActorLocation() - Pawn->GetActorLocation(), Pawn->GetActorForwardVector()) > 0.0f;
+			bAnyAhead |= bAhead;
+			bAnyBelow |= bAhead && B->GetActorLocation().Z < Pawn->GetActorLocation().Z - 2500.0f;
 		}
 		if (W && W->IsInSlot())
 		{
@@ -1223,7 +1319,8 @@ void USIHUDWidget::UpdateReadouts(float Dt)
 		}
 		else if (bAnyCruising)
 		{
-			Step = bAnyAhead ? LOCTEXT("StepFind", "Fly alongside the marked bomb") : LOCTEXT("StepBehind", "Ease off (SPACE) and let the bomb catch up");
+			Step = bAnyBelow ? LOCTEXT("StepDive", "Dive (W) onto the marked bomb")
+				: bAnyAhead ? LOCTEXT("StepFind", "Fly alongside the marked bomb") : LOCTEXT("StepBehind", "Ease off (SPACE) and let the bomb catch up");
 		}
 		else
 		{
@@ -1327,6 +1424,7 @@ void USIHUDWidget::UpdateWorld(float Dt)
 					if (Screen.Y < 250.0f && Screen.X > View.X - 420.0f) { Screen.X = FMath::Min(Screen.X, View.X - 440.0f); }
 					if (Screen.Y < 250.0f && Screen.X < 600.0f) { Screen.X = FMath::Max(Screen.X, 620.0f); }
 					Screen.Y = FMath::Min(Screen.Y, View.Y - 120.0f);
+					if (Screen.Y > View.Y - 260.0f && Screen.X < 340.0f) { Screen.X = FMath::Max(Screen.X, 360.0f); }
 				}
 			}
 		}
@@ -1358,7 +1456,7 @@ void USIHUDWidget::UpdateWorld(float Dt)
 				// Never over the corner plates (user 2026-11-17: "HUD UI are overlapping").
 				const bool bTopCorner = Screen.Y < 260.0f && (Screen.X < 600.0f || Screen.X > View.X - 420.0f);
 				const bool bBottomRight = Screen.Y > View.Y - 300.0f && Screen.X > View.X - 420.0f;
-				const bool bBottomStrip = Screen.Y > View.Y - 110.0f;
+				const bool bBottomStrip = Screen.Y > View.Y - 110.0f || (Screen.Y > View.Y - 260.0f && Screen.X < 340.0f);
 				bShow = bShow && !bTopCorner && !bBottomRight && !bBottomStrip;
 			}
 			Tag.Root->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -1368,6 +1466,32 @@ void USIHUDWidget::UpdateWorld(float Dt)
 				if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Tag.Root->Slot)) { S->SetPosition(Screen - FVector2D(0.0f, 18.0f)); }
 			}
 		}
+	}
+
+	// Balloon cables near our height and ahead: a red CABLE tag with a tick pointing at the wire.
+	{
+		int32 Used = 0;
+		if (Air && Pawn && bPlaying && Style->CableTagRange > 0.0f && PC && PC->PlayerCameraManager)
+		{
+			const FVector Me = Pawn->GetActorLocation();
+			for (const FSICable& C : Air->GetCables())
+			{
+				if (Used >= CableTags.Num()) { break; }
+				const float Z = FMath::Clamp(Me.Z, FMath::Min(C.Bottom.Z, C.Top.Z), FMath::Max(C.Bottom.Z, C.Top.Z));
+				const FVector At(C.Bottom.X, C.Bottom.Y, Z);
+				if (FVector::Dist(At, Me) > Style->CableTagRange * SI_CM) { continue; }
+				const FVector Local = PC->PlayerCameraManager->GetCameraRotation().UnrotateVector(At - PC->PlayerCameraManager->GetCameraLocation());
+				FVector2D Screen;
+				if (Local.X <= 0.0f || !Project(At, Screen) || Screen.X < 60.0f || Screen.Y < 120.0f || Screen.X > View.X - 60.0f || Screen.Y > View.Y - 120.0f)
+				{
+					continue;
+				}
+				FBombTag& Tag = CableTags[Used++];
+				Tag.Root->SetVisibility(ESlateVisibility::HitTestInvisible);
+				if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Tag.Root->Slot)) { S->SetPosition(Screen); }
+			}
+		}
+		for (int32 i = Used; i < CableTags.Num(); ++i) { CableTags[i].Root->SetVisibility(ESlateVisibility::Collapsed); }
 	}
 
 	// Slot tag at the wingtips: the gap in inches and the hold line.
@@ -1380,21 +1504,30 @@ void USIHUDWidget::UpdateWorld(float Dt)
 		if (Project((W->GetPlayerTip() + W->GetTargetTip()) * 0.5f + FVector(0.0f, 0.0f, 90.0f), Screen))
 		{
 			if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(SlotTag->Slot)) { S->SetPosition(Screen - FVector2D(0.0f, 40.0f)); }
+			SlotTagScreen = Screen - FVector2D(0.0f, 40.0f);
+			bSlotTagPlaced = true;
 		}
+		// Honest readout (review 2026-11-18, user picked "honest readout"): always inches up close, a word for which side,
+		// "--" until the first measurement (it used to read "0 IN" from above or on entry).
 		const float GapIn = W->GetGapCm() / 2.54f;
 		const bool bContact = W->GetGapCm() < W->BandGapMin && W->GetOverlap() > 0.05f;
-		if (FMath::Abs(GapIn) < 24.0f)
+		if (!W->IsGapKnown())
 		{
-			GapText->SetText(FText::AsNumber(FMath::Max(0, FMath::RoundToInt(GapIn))));
+			GapText->SetText(FText::FromString(TEXT("--")));
 			GapUnit->SetText(LOCTEXT("In", "IN"));
+		}
+		else if (FMath::Abs(GapIn) <= Style->GapInchesMax)
+		{
+			GapText->SetText(FText::AsNumber(FMath::Abs(FMath::RoundToInt(GapIn))));
+			GapUnit->SetText(GapIn < -0.5f ? LOCTEXT("InAbove", "IN ABOVE") : LOCTEXT("In", "IN"));
 		}
 		else
 		{
-			// Above the bomb's wing the gap reads as height above it, never a negative number.
-			GapText->SetText(FText::AsNumber(FMath::Abs(FMath::RoundToInt(GapIn / 12.0f))));
-			GapUnit->SetText(GapIn < 0.0f ? LOCTEXT("FeetAbove", "FT ABOVE") : LOCTEXT("Feet", "FT"));
+			GapText->SetText(FText::AsNumber(FMath::Max(1, FMath::Abs(FMath::RoundToInt(GapIn / 12.0f)))));
+			GapUnit->SetText(GapIn < 0.0f ? LOCTEXT("FeetAbove", "FT ABOVE") : LOCTEXT("FeetBelow", "FT BELOW"));
 		}
-		const FLinearColor C = bContact ? Style->Danger : (W->IsInBand() ? Style->Accent : Style->Text);
+		// Amber only in the six-inch sweet spot (the hold fills fastest there); cream in the band; dim outside it.
+		const FLinearColor C = bContact ? Style->Danger : (W->IsInSweetSpot() ? Style->Accent : (W->IsInBand() ? Style->Text : Style->DimText));
 		GapText->SetColorAndOpacity(FSlateColor(C));
 		for (UImage* Part : BracketParts) { if (Part) { Part->SetColorAndOpacity(WithAlpha(C, 0.9f)); } }
 		DisplayedHold = FMath::FInterpTo(DisplayedHold, W->GetProgress(), Dt, 12.0f);
@@ -1407,7 +1540,7 @@ void USIHUDWidget::UpdateWorld(float Dt)
 		const float BandLo = ToX(W->BandGapMin / 2.54f);
 		const float BandHi = ToX(W->BandGapMax / 2.54f);
 		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(MeterBand->Slot)) { S->SetPosition(FVector2D(BandLo, 5.0f)); S->SetSize(FVector2D(FMath::Max(BandHi - BandLo, 2.0f), Style->GapMeterHeight)); }
-		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(MeterIdeal->Slot)) { S->SetPosition(FVector2D(ToX(W->BandGapIdeal / 2.54f) - 1.0f, 5.0f)); }
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(MeterIdeal->Slot)) { S->SetPosition(FVector2D(ToX(W->SweetSpotCm / 2.54f) - 1.0f, 5.0f)); }  // the six-inch mark
 		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(MeterNeedle->Slot)) { S->SetPosition(FVector2D(ToX(GapIn) - 1.5f, 0.0f)); }
 		MeterNeedle->SetColorAndOpacity(C);
 
@@ -1432,14 +1565,24 @@ void USIHUDWidget::UpdateWorld(float Dt)
 
 	// What's under the preview ring.
 	const bool bGround = bSlot && W->HasPreview();
-	GroundTag->SetVisibility(bGround ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	if (bGround)
+	// Right above the gap readout, where the eyes are (review 2026-11-18), laid out inside the readout (2026-11-20).
+	const bool bByMeter = bGround && Style->bVerdictByMeter && bSlotTagPlaced;
+	SlotVerdict->SetVisibility(bByMeter ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bByMeter)
 	{
-		FVector2D Screen;
+		const FSIGroundClass G = W->GetPreviewClass();
+		SlotVerdictText->SetText(SIZones::Label(G.Kind));
+		SlotVerdictText->SetColorAndOpacity(FSlateColor(G.bHit ? Style->Danger : Style->Text));
+		SetPlateAlert(SlotVerdictPlate, G.bHit);
+	}
+	GroundTag->SetVisibility(bGround && !bByMeter ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bGround && !bByMeter)
+	{
+		FVector2D Screen = FVector2D::ZeroVector;
 		if (Project(W->GetPreviewLocation() + FVector(0.0f, 0.0f, 300.0f), Screen))
 		{
 			// Keep it on screen: pinned just above the bottom edge if the ground point is below the view.
-			Screen.X = FMath::Clamp(Screen.X, View.X * 0.3f, View.X * 0.7f);
+			Screen.X = FMath::Clamp(Screen.X, View.X * 0.2f, View.X * 0.8f);
 			Screen.Y = FMath::Clamp(Screen.Y, 120.0f, View.Y - 190.0f);
 			if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(GroundTag->Slot)) { S->SetPosition(Screen); }
 			const FSIGroundClass G = W->GetPreviewClass();
@@ -1460,14 +1603,19 @@ void USIHUDWidget::UpdateWorld(float Dt)
 		P.Age += Dt;
 		FVector2D Screen;
 		const bool bVisible = Project(P.World, Screen);
-		if (P.Age > 1.3f || !P.Text)
+		if (P.Age > P.Life || !P.Text)
 		{
 			if (P.Text) { P.Text->RemoveFromParent(); }
 			Popups.RemoveAt(i);
 			continue;
 		}
-		P.Text->SetRenderOpacity(bVisible ? FMath::Clamp(P.Age / 0.12f, 0.0f, 1.0f) * (1.0f - FMath::Clamp((P.Age - 0.8f) / 0.5f, 0.0f, 1.0f)) : 0.0f);
-		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(P.Text->Slot)) { S->SetPosition(Screen - FVector2D(0.0f, 60.0f + 50.0f * EaseOut(P.Age / 1.3f))); }
+		// Off-screen stamps are pinned to the nearest edge band so the verdict still reads (the crash is often just below the view).
+		if (!bVisible) { Screen = FVector2D(View.X * 0.5f, View.Y - 200.0f); }
+		Screen.X = FMath::Clamp(Screen.X, 200.0f, FMath::Max(View.X - 200.0f, 201.0f));
+		Screen.Y = FMath::Clamp(Screen.Y, 220.0f, FMath::Max(View.Y - 200.0f, 221.0f));
+		const bool bShowIt = bVisible || P.Life > 2.0f;
+		P.Text->SetRenderOpacity(bShowIt ? FMath::Clamp(P.Age / 0.12f, 0.0f, 1.0f) * (1.0f - FMath::Clamp((P.Age - (P.Life - 0.5f)) / 0.5f, 0.0f, 1.0f)) : 0.0f);
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(P.Text->Slot)) { S->SetPosition(Screen - FVector2D(0.0f, 60.0f + P.Rise * EaseOut(P.Age / P.Life))); }
 	}
 }
 
@@ -1559,14 +1707,15 @@ void USIHUDWidget::UpdateEnd(float Dt)
 		return;
 	}
 	const bool bEnd = Match->GetState() == ESIMatchState::Victory || Match->GetState() == ESIMatchState::Defeat;
-	const float T = bEnd ? EaseOut(StateAge / 0.45f) : 0.0f;
-	const float TStory = bEnd ? EaseOut((StateAge - 0.2f) / 0.5f) : 0.0f;
+	const float Shown = StateAge - Style->EndHoldSeconds;
+	const float T = bEnd ? EaseOut(Shown / 0.45f) : 0.0f;
+	const float TStory = bEnd ? EaseOut((Shown - 0.2f) / 0.5f) : 0.0f;
 	Dim->SetRenderOpacity(Style->EndDim * T);
 	// The play HUD steps aside (Hidden too: rounded-box outlines ignore render opacity).
 	PlayLayer->SetRenderOpacity(1.0f - T);
 	const ESlateVisibility PlayVis = T > 0.6f ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible;
 	if (PlayLayer->GetVisibility() != PlayVis) { PlayLayer->SetVisibility(PlayVis); }
-	const ESlateVisibility Vis = bEnd ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	const ESlateVisibility Vis = bEnd && Shown > 0.0f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 	EndPanel->SetVisibility(Vis);
 	EndStory->SetVisibility(Vis);
 	if (!bEnd)
@@ -1618,7 +1767,7 @@ void USIHUDWidget::UpdateEnd(float Dt)
 	const FLinearColor Ring[] = { FLinearColor(0.03f, 0.07f, 0.26f, 1.0f), Style->Text, FLinearColor(0.55f, 0.04f, 0.03f, 1.0f) };
 	for (int32 r = 0; r < EndRoundelBoxes.Num(); ++r)
 	{
-		const float Pop = EaseOut((StateAge - 0.55f - 0.22f * r) / 0.3f);
+		const float Pop = EaseOut((Shown - 0.55f - 0.22f * r) / 0.3f);
 		const bool bOn = r < Lit;
 		for (int32 c = 0; c < 3; ++c)
 		{
@@ -1639,7 +1788,7 @@ void USIHUDWidget::UpdateEnd(float Dt)
 			C = Outcomes[i] == EPip::Stopped ? Style->Accent : (Outcomes[i] == EPip::Homes ? Style->Danger : Style->PipSquadron);
 		}
 		P->SetColorAndOpacity(C);
-		P->SetRenderOpacity(EaseOut((StateAge - 0.3f - 0.04f * i) / 0.2f));
+		P->SetRenderOpacity(EaseOut((Shown - 0.3f - 0.04f * i) / 0.2f));
 	}
 	EndAgainText->SetText(bWin ? LOCTEXT("FlyAgain", "FLY AGAIN") : LOCTEXT("TryAgain", "TRY AGAIN"));
 

@@ -50,9 +50,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	float FinalApproach = 420.0f;
 
+	/** Unclaimed bombs in a hunter's lane: still targets, scored this many seconds behind our own (< 0 ignores them). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
+	float CoveredLanePenalty = -1.0f; // off: 25 changed the proven route
+
 	/** Target gap while waiting for safe ground (cm, outside the band). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float HoverGap = 62.0f;
+	float HoverGap = 62.0f; // 78 tried 2026-11-18: lost; 62 wins
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	float MinHeightAboveGround = 140.0f;
@@ -83,6 +87,9 @@ public:
 	/** Wake trim: lead on the balance roll rate (s) and the dead zone around level (meter units). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	float TrimLead = 0.3f;
+	/** Seconds of gentle flying after our tip, so the roll-over and crash read on camera. */
+	UPROPERTY(EditAnywhere, Category = "Tuning")
+	float TipCalmSeconds = 2.5f;
 
 	/** Wide enough that the needle visibly works against the wake; 0.3 cost two of three rounds (slower holds). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")

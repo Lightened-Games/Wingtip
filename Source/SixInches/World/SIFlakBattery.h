@@ -58,6 +58,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
 	float MinError = 22.0f;
 
+	/** Tracer sprite size (cm). Was 700: at a few metres they read as glowing orbs / lens glare (review 2026-11-18). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Look")
+	float TracerSize = 220.0f;
+
+	/** Flak puff start / end size (cm) and life (s). Was 900 -> 3000 over 6 s: a quarter-screen black blob up close. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Look")
+	FVector2D BurstSmokeSize = FVector2D(420.0f, 1300.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning|Look")
+	float BurstSmokeLife = 4.5f;
+
 protected:
 	virtual void BeginPlay() override;
 

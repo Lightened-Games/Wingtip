@@ -98,7 +98,7 @@ public:
 
 	/** Re-size the sprites only when the size moved this fraction (each resize rebuilds the render proxy). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float ResizeStep = 0.04f;
+	float ResizeStep = 0.15f; // was 0.04: ~58 sprites per crash rebuilt proxies every few frames (render hitches 50-128 ms, 2026-11-18)
 
 private:
 	UPROPERTY()

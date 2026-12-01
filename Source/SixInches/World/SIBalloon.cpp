@@ -40,7 +40,7 @@ void ASIBalloon::BeginPlay()
 	Hull->SetRelativeLocation(FVector(0.0f, 0.0f, H + 395.0f));
 	// The cable mesh is a 1 m tall cylinder: stretch it from the winch to the balloon's belly.
 	Cable->SetRelativeLocation(FVector::ZeroVector);
-	Cable->SetRelativeScale3D(FVector(1.0f, 1.0f, H / 100.0f));
+	Cable->SetRelativeScale3D(FVector(CableVisualScale, CableVisualScale, H / 100.0f));
 	if (USIAirspaceSubsystem* Air = GetWorld()->GetSubsystem<USIAirspaceSubsystem>())
 	{
 		Air->RegisterCable(GetActorLocation() + FVector(0.0f, 0.0f, H), GetActorLocation());

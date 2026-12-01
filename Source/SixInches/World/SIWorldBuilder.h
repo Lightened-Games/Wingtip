@@ -31,7 +31,7 @@ public:
 
 	/** Instances further than this (m) are culled. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float CullDistance = 9000.0f;
+	float CullDistance = 30000.0f; // was 9000: whole map visible from the start (user 2026-11-18)
 
 	/** Meshes smaller than this bounding radius (m) count as small dressing... */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
@@ -39,7 +39,7 @@ public:
 
 	/** ...and are culled beyond this (m). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
-	float SmallPropCullDistance = 3800.0f;
+	float SmallPropCullDistance = 30000.0f; // was 3800: whole map visible from the start (user 2026-11-18)
 
 	int32 GetInstanceCount() const { return InstanceCount; }
 
